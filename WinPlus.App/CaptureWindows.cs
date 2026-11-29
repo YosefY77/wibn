@@ -119,7 +119,7 @@ namespace WinPlus
             {
                 Close();
                 if (path == null || !File.Exists(path)) return;
-                try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+                try { ShellLauncher.Open(path); }
                 catch { try { Process.Start("explorer.exe", $"/select,\"{path}\""); } catch { } }
             };
             MouseRightButtonUp += (_, _) => Close();

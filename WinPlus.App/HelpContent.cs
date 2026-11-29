@@ -655,6 +655,22 @@ namespace WinPlus
                       a.Cursor(170, 110);
                       a.Glyph(220, 30, "", 26, Ink);
                   }),
+                I("نسخ الكتابة من الشاشة", "Copy text from the screen",
+                  "حدد مكان فيه كتابة واضغط \"النص\" (أو Ctrl+T)، وينسخ اللي مكتوب فيه على طول: كل سطر تحت الثاني والكلمات بترتيبها مثل ما هي بالشاشة، وتلصقه بأي مكان. يقرا العربي والإنجليزي، ويشتغل بجهازك بدون نت.",
+                  "Select an area with writing in it and press \"Text\" (or Ctrl+T): what it says is copied right away, each line under the other and the words in order just like on the screen, ready to paste anywhere. Reads Arabic and English, on your PC, no internet.",
+                  "تنسخ كلام من صورة أو فيديو أو برنامج ما يخليك تحدد النص.", "Copy words from a picture, a video or an app that won't let you select them.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Window(20, 14, 150, 100, L("صورة", "Picture"));
+                      a.Dashed(34, 44, 122, 44, Ink, 0x20);
+                      a.Text(42, 50, "Hello Wibn", 11, Ink);
+                      a.Text(42, 66, L("مرحبا", "Second line"), 11, Ink);
+                      a.Rect(184, 30, 74, 74, Panel, 8, 255, Line);
+                      a.Text(192, 40, "Hello Wibn", 9, Ink);
+                      a.Text(192, 54, L("مرحبا", "Second line"), 9, Ink);
+                      a.Rect(208, 80, 44, 16, Blue, 8);
+                  }),
                 I("تسجيل فيديو وآخر دقيقة", "Record, and the last minute",
                   "تسجّل الشاشة فيديو، أو تخليه يحفظ آخر دقيقة صارت بضغطة، مثل اللقطات في الألعاب.",
                   "Record the screen, or keep the last minute and save it with one press, like game clips.",

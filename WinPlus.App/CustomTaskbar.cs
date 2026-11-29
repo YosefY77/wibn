@@ -345,6 +345,9 @@ namespace WinPlus
         {
             foreach (var b in _bars.Values)
                 if (b.TrayIconRect(icon) is { } r) return r;
+            // Not shown anywhere (under a closed arrow): the arrow, never Windows' hidden taskbar corner.
+            foreach (var b in _bars.Values)
+                if (b.ChevronRect() is { } c) return c;
             return null;
         }
 
@@ -885,7 +888,20 @@ namespace WinPlus
             if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
             if (IsShellPopup(fg)) return false;
             if (!GetWindowRect(fg, out RECT r)) return false;
-            return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom;
+            return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom
+                   || MaximizedOn(fg, r, monitor);
+        }
+
+        /// <summary>
+        /// "Hide in full screen" counts a maximized window as full screen. Most apps then fill the whole
+        /// screen (the work area is all of it), but some size themselves from the taskbar's strip and stop
+        /// above it (Photoshop: 0,0 - 1920,1032): still maximized on this screen, so the bar goes.
+        /// </summary>
+        private static bool MaximizedOn(IntPtr h, RECT r, RECT monitor)
+        {
+            if (!HideInFullscreen || !IsZoomed(h)) return false;
+            int cx = r.Left + r.Width / 2, cy = r.Top + r.Height / 2;
+            return cx >= monitor.Left && cx < monitor.Right && cy >= monitor.Top && cy < monitor.Bottom;
         }
 
         /// <summary>
@@ -914,7 +930,8 @@ namespace WinPlus
                 string cls = ClassOf(h);
                 if (cls is "Progman" or "WorkerW") return false;   // reached the desktop
                 if (IsShellPopup(h)) return true;
-                bool full = r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom;
+                bool full = r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom
+                            || MaximizedOn(h, r, monitor);
                 if (full) { covered = true; return false; }
                 // A smaller window on top (a normal app window, picture-in-picture, a sticky note): a
                 // full-screen or maximized app under it still counts, so look under it too.

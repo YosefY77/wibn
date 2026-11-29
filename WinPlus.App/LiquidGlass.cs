@@ -42,7 +42,17 @@ namespace WinPlus
         private int _w, _h, _margin, _cw, _ch;        // output size, capture margin, capture size (pixels)
         private int[] _src = Array.Empty<int>(), _tmp = Array.Empty<int>(), _out = Array.Empty<int>();
         private int[] _mapR = Array.Empty<int>(), _mapG = Array.Empty<int>(), _mapB = Array.Empty<int>();
+        // Where between two pixels each one really falls (x in the low byte, y in the high one; 0 = right on one):
+        // the bent edge mixes the four pixels around it instead of taking the nearest, so it has no stair steps.
+        private ushort[] _fracR = Array.Empty<ushort>(), _fracG = Array.Empty<ushort>(), _fracB = Array.Empty<ushort>();
         private byte[] _rim = Array.Empty<byte>();
+        private byte[] _shade = Array.Empty<byte>();   // the thickness: a faint dark band just inside the rim
+        // The lookups above are only for the band along the edges: per row, where its flat middle is (read straight)
+        // and where the row's band pixels start in them.
+        private int[] _flatFrom = Array.Empty<int>(), _flatTo = Array.Empty<int>(), _rowAt = Array.Empty<int>();
+        // One scratch picture for the frost, shared by every glass (each had its own, as big as its picture).
+        private static int[] _blurScratch = Array.Empty<int>();
+        private static readonly object BlurLock = new();
         private WriteableBitmap? _bitmap;
         private ImageBrush? _brush;
         private int[] _front = Array.Empty<int>();    // the finished frame, handed to the window
@@ -149,6 +159,24 @@ namespace WinPlus
             // Where the element is on the screen, in pixels (from its untransformed parent,
             // so the open/close animation doesn't move what's copied).
             Point origin = _host.PointToScreen(new Point(_offset.Left, _offset.Top));
+            _pxScaleX = dpi.DpiScaleX; _pxScaleY = dpi.DpiScaleY;
+            // The light follows the mouse on the element; its own white edge goes (the glass has a soft light).
+            if (!_pointerHooked)
+            {
+                _pointerHooked = true;
+                _target.MouseMove += OnPointer;
+                _target.MouseLeave += OnPointerLeave;
+            }
+            HideEdge();
+
+            // Live glass: on the graphics card when it can (the screen's own frame rate, almost nothing for the
+            // processor). Not while streaming: then the bars are in screen copies and show the wallpaper instead.
+            if (_live && !_noGpu && LiveStream)
+            {
+                if (StreamSafe) GpuGlass.NoteOnce("streaming: the bars show in screen copies, drawn the old way");
+                else if (!GpuGlass.Usable) GpuGlass.NoteOnce("can't be used on this PC");
+                else if (StartGpu(w, h, dpi.DpiScaleX, dpi.DpiScaleY)) { GpuGlass.NoteOnce("on"); return; }
+            }
 
             _bitmap = new WriteableBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Bgr32, null);
             _front = new int[w * h];
@@ -616,8 +644,147 @@ namespace WinPlus
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size);
 
+        // ---- On the graphics card (see GpuGlass) ------------------------------------------------------------
+
+        private IntPtr _gpu;                     // the card's glass (none: drawn here)
+        private IntPtr _gpuHwnd;                 // its little window, once it has one
+        private System.Windows.Threading.DispatcherTimer? _gpuWatch;
+        private EventHandler? _gpuOpacity;
+        private DependencyPropertyChangedEventHandler? _gpuVisible;
+        private bool _noGpu;                     // the card couldn't: drawn here from now on
+
+        private bool StartGpu(int w, int h, double scaleX, double scaleY)
+        {
+            int frostPx = (int)Math.Round(Frost * scaleX);
+            int r1 = Math.Max(1, (int)Math.Round(frostPx * 0.7));
+            // The same frost as here: two boxes of r1 in a row (one when it's very light), as a smooth blur.
+            double sigma = frostPx <= 0 ? 0 : Math.Sqrt((frostPx >= 2 ? 2.0 : 1.0) * r1 * (r1 + 1) / 3.0);
+            var look = new GpuGlass.Look
+            {
+                Radius = (float)Math.Min(_radius * scaleX, Math.Min(w, h) / 2.0),
+                Bezel = (float)(Bezel * scaleX),
+                Bend = (float)Bend,
+                Dispersion = (float)Dispersion,
+                Sigma = (float)sigma,
+                TintR = TintR / 255f, TintG = TintG / 255f, TintB = TintB / 255f,
+                TintA = (float)TintAlpha,
+                Rim = (float)RimShine,
+                Scale = (float)scaleX,
+            };
+            int offX = (int)Math.Round(_offset.Left * scaleX), offY = (int)Math.Round(_offset.Top * scaleY);
+            IntPtr g = GpuGlass.Create(_hwnd, offX, offY, w, h, look);
+            if (g == IntPtr.Zero) return false;
+            _gpu = g;
+            _running = true;
+            // Out of screen copies (its glass mustn't hold the bar itself), and in screenshots for a moment when one
+            // is taken (see ShowInScreenshot), like the live glass drawn here.
+            SetWindowDisplayAffinity(_hwnd, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
+            lock (LiveWindows) { LiveWindows[_hwnd] = (LiveWindows.TryGetValue(_hwnd, out int had) ? had : 0) + 1; LiveChanged(); }
+            ScreenshotKeys.Start();
+            // The element lets its glass show through (barely there, so it still takes the clicks).
+            var through = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+            if (_target is System.Windows.Controls.Border border) border.Background = through;
+            else if (_target is System.Windows.Shapes.Shape shape) shape.Fill = through;
+            // Fading in or out (the desktop panel), hidden: the glass too.
+            _gpuOpacity = (_, _) => PushGpuOpacity();
+            _gpuVisible = (_, _) => PushGpuOpacity();
+            var desc = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, typeof(UIElement));
+            desc.AddValueChanged(_target, _gpuOpacity);
+            desc.AddValueChanged(_window, _gpuOpacity);
+            _target.IsVisibleChanged += _gpuVisible;
+            PushGpuOpacity();
+            _gpuWatch = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, _window.Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(100),
+            };
+            _gpuWatch.Tick += (_, _) => WatchGpu();
+            _gpuWatch.Start();
+            return true;
+        }
+
+        private void PushGpuOpacity()
+        {
+            if (_gpu == IntPtr.Zero) return;
+            GpuGlass.SetOpacity(_gpu, _target.IsVisible ? _target.Opacity * _window.Opacity : 0);
+        }
+
+        /// <summary>A few times a second: still working, its window known, how light it is behind.</summary>
+        private void WatchGpu()
+        {
+            if (_gpu == IntPtr.Zero) return;
+            if (GpuGlass.State(_gpu) < 0) { GpuGlass.Failed(); FallBackFromGpu(); return; }
+            if (StreamSafe) { FallBackFromGpu(); return; }   // streaming started: the bars show in it, with the wallpaper
+            HideEdge();
+            if (_gpuHwnd == IntPtr.Zero && (_gpuHwnd = GpuGlass.Hwnd(_gpu)) != IntPtr.Zero)
+                lock (LiveWindows) { LiveWindows[_gpuHwnd] = 1; LiveChanged(); }
+            float raw = GpuGlass.Light(_gpu);
+            if (raw < 0) return;
+            double light = raw * (1 - TintAlpha) + TintAlpha * TintLight;
+            _lightBehind = _lightBehind ? light > 0.50 : light > 0.60;   // a gap so it doesn't flicker
+            if (!_reportedOnce || _lightReported != _lightBehind)
+            {
+                _reportedOnce = true;
+                _lightReported = _lightBehind;
+                LightBehindChanged?.Invoke(_lightBehind);
+            }
+        }
+
+        /// <summary>The card's glass goes. True when no other live glass is on the window any more.</summary>
+        private bool StopGpu()
+        {
+            if (_gpu == IntPtr.Zero) return false;
+            _gpuWatch?.Stop();
+            _gpuWatch = null;
+            if (_gpuOpacity != null)
+            {
+                var desc = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, typeof(UIElement));
+                desc.RemoveValueChanged(_target, _gpuOpacity);
+                desc.RemoveValueChanged(_window, _gpuOpacity);
+                _gpuOpacity = null;
+            }
+            if (_gpuVisible != null) { _target.IsVisibleChanged -= _gpuVisible; _gpuVisible = null; }
+            GpuGlass.Destroy(_gpu);
+            _gpu = IntPtr.Zero;
+            bool last = true;
+            lock (LiveWindows)
+            {
+                if (_gpuHwnd != IntPtr.Zero) LiveWindows.Remove(_gpuHwnd);
+                if (LiveWindows.TryGetValue(_hwnd, out int n) && n > 1) { LiveWindows[_hwnd] = n - 1; last = false; }
+                else LiveWindows.Remove(_hwnd);
+                LiveChanged();
+            }
+            _gpuHwnd = IntPtr.Zero;
+            return last;
+        }
+
+        /// <summary>The card can't draw it (or streaming started): drawn here from now on.</summary>
+        private void FallBackFromGpu()
+        {
+            StopGpu();
+            _noGpu = true;
+            _running = false;
+            try { Start(); } catch (Exception ex) { CrashLog.Write("liquid glass", ex); }
+        }
+
         public void Dispose()   // the thread stops and cleans up by itself
         {
+            void Unhook()
+            {
+                if (_pointerHooked) { _target.MouseMove -= OnPointer; _target.MouseLeave -= OnPointerLeave; _pointerHooked = false; }
+                RestoreEdge();
+            }
+            try { if (_window.Dispatcher.CheckAccess()) Unhook(); else _window.Dispatcher.BeginInvoke(new Action(Unhook)); } catch { }
+            if (_gpu != IntPtr.Zero)
+            {
+                void Stop()
+                {
+                    bool last = StopGpu();
+                    _running = false;
+                    if (last) SetWindowDisplayAffinity(_hwnd, 0 /* WDA_NONE */);
+                }
+                try { if (_window.Dispatcher.CheckAccess()) Stop(); else _window.Dispatcher.BeginInvoke(new Action(Stop)); } catch { }
+                return;
+            }
             if (_onMoved != null)
             {
                 var moved = _onMoved;
@@ -687,7 +854,7 @@ namespace WinPlus
                             if (drew)
                             {
                                 DrawFrame(frost);
-                                lock (_front) Array.Copy(_out, _front, _out.Length);
+                                Publish();
                                 if (Interlocked.Exchange(ref _pending, 1) == 0)
                                     _window.Dispatcher.BeginInvoke(new Action(Present));
                             }
@@ -714,13 +881,22 @@ namespace WinPlus
                         if (copied && _running)
                         {
                             DrawFrame(frost);
-                            lock (_front) Array.Copy(_out, _front, _out.Length);
+                            Publish();
                             // One waiting at a time; it shows the latest picture anyway.
                             if (Interlocked.Exchange(ref _pending, 1) == 0)
                                 _window.Dispatcher.BeginInvoke(new Action(Present));
                         }
                     }
-                    _wake.WaitOne();
+                    else if (_hasFrame && Interlocked.Exchange(ref _relight, 0) == 1)
+                    {
+                        // The light moved (the mouse): the same picture, drawn again with it.
+                        if (Compose()) Interlocked.Exchange(ref _relight, 1);
+                        Publish();
+                        if (Interlocked.Exchange(ref _pending, 1) == 0)
+                            _window.Dispatcher.BeginInvoke(new Action(Present));
+                    }
+                    // While the light is still moving, the next frame soon; otherwise until something's wanted.
+                    _wake.WaitOne(Volatile.Read(ref _relight) == 1 ? 16 : -1);
                 }
             }
             catch (Exception ex)
@@ -738,7 +914,10 @@ namespace WinPlus
                 // Its big buffers go (the card keeps only its last picture), and the memory goes back
                 // to Windows a moment later, once nothing else is restarting.
                 _src = _tmp = _out = _mapR = _mapG = _mapB = _last = Array.Empty<int>();
+                _fracR = _fracG = _fracB = Array.Empty<ushort>();
+                _flatFrom = _flatTo = _rowAt = Array.Empty<int>();
                 _rim = Array.Empty<byte>();
+                _shade = Array.Empty<byte>();
                 MemoryTrim.Soon();
             }
         }
@@ -794,6 +973,14 @@ namespace WinPlus
                     try { if (!drawn[i].Draw()) drawn.RemoveAt(i); }
                     catch (Exception ex) { CrashLog.Write("liquid glass", ex); drawn.RemoveAt(i); }
                 }
+                // The light moved on one (the mouse): drawn again from the picture it has.
+                bool lighting = false;
+                foreach (var g in all)
+                {
+                    if (drawn.Contains(g)) continue;
+                    try { if (g.Relight()) { drawn.Add(g); lighting = true; } }
+                    catch (Exception ex) { CrashLog.Write("liquid glass", ex); }
+                }
                 // All of them in one go on the window thread: the same screen frame.
                 foreach (var group in System.Linq.Enumerable.GroupBy(drawn, g => g._window.Dispatcher))
                 {
@@ -808,7 +995,7 @@ namespace WinPlus
                 // was slow (never more than about half the time, so slow screen copies can't hold everything up).
                 // Nothing live: a slow look now and then.
                 int wait = all.Length == 0 ? 1000
-                         : now - lastChange < 500 ? Math.Max(16, (int)took)
+                         : lighting || now - lastChange < 500 ? Math.Max(16, (int)took)
                          : Math.Max(LiveFrameMs, (int)(took * 2));
                 Thread.Sleep(wait);
             }
@@ -878,6 +1065,18 @@ namespace WinPlus
             Marshal.Copy(_bits, _src, 0, _src.Length);
         }
 
+        /// <summary>On the clock's thread: the last picture drawn again with the light where it is now.</summary>
+        private bool Relight()
+        {
+            lock (_stepLock)
+            {
+                if (!_running || !_ready || !_hasFrame || Interlocked.Exchange(ref _relight, 0) == 0) return false;
+                if (Compose()) Interlocked.Exchange(ref _relight, 1);
+                Publish();
+                return true;
+            }
+        }
+
         /// <summary>On the clock's thread: the glass from the last copy, into _front.</summary>
         private bool Draw()
         {
@@ -885,7 +1084,7 @@ namespace WinPlus
             {
                 if (!_running || !_ready) return false;
                 DrawFrame(_frost);
-                lock (_front) Array.Copy(_out, _front, _out.Length);
+                Publish();
                 return true;
             }
         }
@@ -943,6 +1142,7 @@ namespace WinPlus
                     if (_target is System.Windows.Controls.Border border) border.Background = _brush;
                     else if (_target is System.Windows.Shapes.Shape shape) shape.Fill = _brush;   // e.g. a round menu's disc
                 }
+                HideEdge();   // (set again by its window meanwhile, e.g. a new look)
                 lock (_front) _bitmap.WritePixels(new Int32Rect(0, 0, _bitmap.PixelWidth, _bitmap.PixelHeight), _front, _bitmap.PixelWidth * 4, 0);
                 if (!_reportedOnce || _lightReported != _lightBehind)
                 {
@@ -1104,6 +1304,8 @@ namespace WinPlus
             lock (LiveWindows) list = _liveList;
             if (list.Length == 0) return;
             Interlocked.Exchange(ref _shotUntil, Environment.TickCount64 + ShotMs);
+            // The glass on the graphics card keeps its last picture too (it would copy itself meanwhile).
+            GpuGlass.Pause(ShotMs + ShotGraceMs + 100);
             foreach (var h in list) SetWindowDisplayAffinity(h, 0 /* WDA_NONE */);
             DwmFlush();
             try { _shotOver.Change(ShotMs, Timeout.Infinite); } catch (ObjectDisposedException) { }
@@ -1275,8 +1477,18 @@ namespace WinPlus
         /// <summary>The glass picture into _out (on the glass thread), from _src.</summary>
         private void DrawFrame(int frost)
         {
-            // Frost.
-            if (frost > 0) BoxBlur(_src, _tmp, _cw, _ch, frost);
+            // Frost: two smaller boxes in a row (about as strong as one big one) look soft like real
+            // frosted glass, not blocky. A blur costs the same at any size, so it's only one pass more.
+            if (frost > 0)
+            {
+                int r1 = Math.Max(1, (int)Math.Round(frost * 0.7));
+                lock (BlurLock)
+                {
+                    if (_blurScratch.Length < _src.Length) _blurScratch = new int[_src.Length];
+                    BoxBlur(_src, _blurScratch, _cw, _ch, r1);
+                    if (frost >= 2) BoxBlur(_src, _blurScratch, _cw, _ch, r1);
+                }
+            }
 
             // How light is it behind (after the tint)? Every 7th pixel is plenty.
             long sum = 0; int count = 0;
@@ -1289,18 +1501,146 @@ namespace WinPlus
             double light = count > 0 ? (sum / (double)count / 10 / 255) * (1 - TintAlpha) + TintAlpha * TintLight : 0;
             _lightBehind = _lightBehind ? light > 0.50 : light > 0.60;   // a gap so it doesn't flicker
 
-            // 3. Bend, split colors, tint, rim.
+            if (Compose()) Interlocked.Exchange(ref _relight, 1);   // the light is still moving: more frames
+            _hasFrame = true;
+        }
+
+        // ---- The light (and the mouse) -----------------------------------------------------------------
+
+        // Where the mouse is on the glass (pixels) and whether it's on it: set from the window's thread.
+        private volatile float _pointerX, _pointerY;
+        private volatile bool _pointerIn;
+        private int _relight;                          // the light moved: draw again from the same picture
+        private bool _hasFrame;                        // a picture is drawn (it can be drawn again with new light)
+        private bool _pointerHooked;
+        // The light now (on the glass thread), eased toward the mouse.
+        private float _lightX, _lightY, _lightOn;
+        private long _lightAt;
+        private float[] _spotX = Array.Empty<float>(), _spotY = Array.Empty<float>();
+        private float _spotSigma = 40;
+        private double _pxScaleX = 1, _pxScaleY = 1;   // pixels per device-independent pixel
+        private Brush? _savedEdge;                     // the element's own (white) edge, kept out while it has glass
+        private static readonly Brush NoEdge = Brushes.Transparent;
+
+        /// <summary>The light follows the mouse (and fades in and out). True while it's still moving.</summary>
+        private bool EaseLight()
+        {
+            long now = Stopwatch.GetTimestamp();
+            double dt = _lightAt == 0 ? 0 : Math.Min(0.1, (now - _lightAt) / (double)Stopwatch.Frequency);
+            _lightAt = now;
+            float target = _pointerIn ? 1 : 0, tx = _pointerX, ty = _pointerY;
+            float before = _lightOn, bx = _lightX, by = _lightY;
+            _lightOn += (target - _lightOn) * (float)(1 - Math.Exp(-dt * 10));
+            if (Math.Abs(target - _lightOn) < 0.002f) _lightOn = target;
+            if (before < 0.01f && target > 0) { _lightX = tx; _lightY = ty; }   // it appears where the mouse is
+            else if (target > 0)
+            {
+                float k = (float)(1 - Math.Exp(-dt * 18));
+                _lightX += (tx - _lightX) * k;
+                _lightY += (ty - _lightY) * k;
+                if (Math.Abs(tx - _lightX) < 0.3f && Math.Abs(ty - _lightY) < 0.3f) { _lightX = tx; _lightY = ty; }
+            }
+            return _lightOn != before || _lightX != bx || _lightY != by;
+        }
+
+        /// <summary>The mouse moved on the element (or left it): the light goes there.</summary>
+        private void OnPointer(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            var at = e.GetPosition(_target);
+            double x = at.X;
+            // Right to left: the element's own x runs from its right edge; the glass is drawn as on the screen.
+            if (_target.FlowDirection == FlowDirection.RightToLeft) x = _target.ActualWidth - x;
+            SetPointer((float)(x * _pxScaleX), (float)(at.Y * _pxScaleY), true);
+        }
+
+        private void OnPointerLeave(object sender, System.Windows.Input.MouseEventArgs e) => SetPointer(_pointerX, _pointerY, false);
+
+        private void SetPointer(float x, float y, bool inside)
+        {
+            _pointerX = x; _pointerY = y; _pointerIn = inside;
+            if (_gpu != IntPtr.Zero) { GpuGlass.SetPointer(_gpu, x, y, inside); return; }
+            Interlocked.Exchange(ref _relight, 1);
+            _wake.Set();
+        }
+
+        /// <summary>The element's own white edge goes while it has glass (only the glass's soft light stays).</summary>
+        private void HideEdge()
+        {
+            if (_target is not System.Windows.Controls.Border b || ReferenceEquals(b.BorderBrush, NoEdge)) return;
+            _savedEdge = b.BorderBrush;
+            b.BorderBrush = NoEdge;
+        }
+
+        private void RestoreEdge()
+        {
+            if (_target is System.Windows.Controls.Border b && ReferenceEquals(b.BorderBrush, NoEdge) && _savedEdge != null) b.BorderBrush = _savedEdge;
+            _savedEdge = null;
+        }
+
+        /// <summary>The finished frame to the window (nothing to do when it was drawn right into it).</summary>
+        private void Publish()
+        {
+            if (!ReferenceEquals(_out, _front)) lock (_front) Array.Copy(_out, _front, _out.Length);
+        }
+
+        /// <summary>The glass from the (already frosted) picture in _src into _out: bend, colors, tint, light.
+        /// True while the light is still moving (another frame is wanted).</summary>
+        private bool Compose()
+        {
+            bool moving = EaseLight();
+            int w = _w, h = _h;
+            float rim = (float)RimShine, on = _lightOn;
+            float edgeBase = rim * 0.42f / 255f, edgeSpot = rim * 0.6f * on / 255f;
+            float spotK = rim * 0.20f * on;
+            if (on > 0)
+            {
+                if (_spotX.Length != w) _spotX = new float[w];
+                if (_spotY.Length != h) _spotY = new float[h];
+                float k = 1 / (2 * _spotSigma * _spotSigma);
+                for (int x = 0; x < w; x++) { float d = x + 0.5f - _lightX; _spotX[x] = MathF.Exp(-d * d * k); }
+                for (int y = 0; y < h; y++) { float d = y + 0.5f - _lightY; _spotY[y] = MathF.Exp(-d * d * k); }
+            }
+
+            // Bend, split colors, tint, light. Only the band along the edges bends (it has its own lookups);
+            // the flat middle is read straight from the picture. Written right into the frame the window
+            // shows (under its lock), not into a copy first.
             int tintR = (int)(TintR * TintAlpha), tintG = (int)(TintG * TintAlpha), tintB = (int)(TintB * TintAlpha);
             int keep = (int)((1 - TintAlpha) * 256);
-            for (int i = 0; i < _out.Length; i++)
+            lock (_front)
+            for (int y = 0; y < h; y++)
             {
-                int r = (_src[_mapR[i]] >> 16) & 0xFF;
-                int g = (_src[_mapG[i]] >> 8) & 0xFF;
-                int b = _src[_mapB[i]] & 0xFF;
+                float rowSpot = on > 0 ? _spotY[y] : 0;
+                int flatFrom = _flatFrom[y], flatTo = _flatTo[y], k = _rowAt[y];
+                int straight = (y + _margin) * _cw + _margin, i = y * w;
+                for (int x = 0; x < w; x++, i++)
+                {
+                int r, g, b, dark = 0, edgeNear = 0;
+                if (x >= flatFrom && x < flatTo)
+                {
+                    int c = _src[straight + x];
+                    r = (c >> 16) & 0xFF; g = (c >> 8) & 0xFF; b = c & 0xFF;
+                }
+                else
+                {
+                    r = Mix(_src, _mapR[k], _fracR[k], 16, _cw);
+                    g = Mix(_src, _mapG[k], _fracG[k], 8, _cw);
+                    b = Mix(_src, _mapB[k], _fracB[k], 0, _cw);
+                    dark = _shade[k];
+                    edgeNear = _rim[k];
+                    k++;
+                }
                 r = ((r * keep) >> 8) + tintR;
                 g = ((g * keep) >> 8) + tintG;
                 b = ((b * keep) >> 8) + tintB;
-                int shine = _rim[i];
+                if (dark > 0)
+                {
+                    r -= (r * dark) >> 8;
+                    g -= (g * dark) >> 8;
+                    b -= (b * dark) >> 8;
+                }
+                float spot = on > 0 ? _spotX[x] * rowSpot : 0;
+                float lit = edgeNear * (edgeBase + edgeSpot * spot) + spotK * spot;
+                int shine = lit <= 0 ? 0 : lit >= 1 ? 256 : (int)(lit * 256);
                 if (shine > 0)
                 {
                     r += ((255 - r) * shine) >> 8;
@@ -1308,7 +1648,24 @@ namespace WinPlus
                     b += ((255 - b) * shine) >> 8;
                 }
                 _out[i] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
+                }
             }
+            return moving;
+        }
+
+        /// <summary>One color of a pixel that falls between four (mixed by how near it is to each); straight
+        /// from one pixel where it falls right on it (the flat middle: most of the glass).</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static int Mix(int[] s, int at, ushort frac, int shift, int stride)
+        {
+            int a = (s[at] >> shift) & 0xFF;
+            if (frac == 0) return a;
+            int fx = frac & 0xFF, fy = frac >> 8;
+            int b = (s[at + 1] >> shift) & 0xFF;
+            int c = (s[at + stride] >> shift) & 0xFF;
+            int d = (s[at + stride + 1] >> shift) & 0xFF;
+            int top = (a << 8) + (b - a) * fx, bottom = (c << 8) + (d - c) * fx;
+            return ((top << 8) + (bottom - top) * fy) >> 16;
         }
 
         /// <summary>Works out, once per size, where every glass pixel takes its color from.</summary>
@@ -1321,10 +1678,31 @@ namespace WinPlus
             _cw = w + 2 * _margin; _ch = h + 2 * _margin;
 
             _src = new int[_cw * _ch];
-            _tmp = new int[_cw * _ch];
-            _out = new int[w * h];
-            _mapR = new int[w * h]; _mapG = new int[w * h]; _mapB = new int[w * h];
-            _rim = new byte[w * h];
+            _out = _front.Length == w * h ? _front : new int[w * h];   // drawn straight into the shown frame
+
+            // The light under the mouse: about this wide (a big panel gets a big soft light).
+            _spotSigma = (float)Math.Clamp(Math.Min(w, h) * 0.45, 30 * scale, 220 * scale);
+
+            // How far the glass bends at each depth in from the edge, as real glass does: its surface is a
+            // squircle (steep at the edge, flat in the middle) and the light breaks through it by Snell's law
+            // (glass ≈ 1.5). So the edge bends hard and crisp and the middle stays sharp. Worked out once.
+            const int Steps = 256;
+            var bendAt = new double[Steps + 1];
+            for (int k = 0; k <= Steps; k++)
+            {
+                double u = 1 - k / (double)Steps;
+                double inner = 1 - u * u * u * u;
+                double slope = inner <= 1e-9 ? 1e3 : 2 * u * u * u / Math.Pow(inner, 0.75);   // ×2: a thicker lens
+                double hit = Math.Atan(slope), broken = Math.Asin(Math.Sin(hit) / 1.5);
+                double snell = Math.Tan(hit - broken);
+                bendAt[k] = snell;
+            }
+            double bendMax = Math.Max(1e-6, bendAt[0]);
+            for (int k = 0; k <= Steps; k++)
+            {
+                double u = 1 - k / (double)Steps;
+                bendAt[k] = 0.7 * bendAt[k] / bendMax + 0.3 * u * u;   // a little of the soft curve, so it reaches in
+            }
 
             double hx = w / 2.0, hy = h / 2.0;
             // Signed distance to the rounded rectangle (negative inside).
@@ -1334,10 +1712,31 @@ namespace WinPlus
                 double ox = Math.Max(qx, 0), oy = Math.Max(qy, 0);
                 return Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(qx, qy), 0) - radius;
             }
+            // Which part of each row is the flat middle (no bend, no light, no shadow): one stretch, the shape
+            // is convex. Only the rest (the band along the edges) gets lookups: for a big glass that's a small part.
+            double flatDepth = Math.Max(bezel, 6 * scale) + 1;
+            _flatFrom = new int[h]; _flatTo = new int[h]; _rowAt = new int[h];
+            int band = 0;
             for (int y = 0; y < h; y++)
             {
+                int from = w, to = w;
+                for (int x = 0; x < w; x++)
+                    if (-Sdf(x + 0.5, y + 0.5) >= flatDepth) { if (from == w) from = x; to = x + 1; }
+                if (from == w) to = w;
+                _flatFrom[y] = from; _flatTo[y] = to; _rowAt[y] = band;
+                band += w - (to - from);
+            }
+            _mapR = new int[band]; _mapG = new int[band]; _mapB = new int[band];
+            _fracR = new ushort[band]; _fracG = new ushort[band]; _fracB = new ushort[band];
+            _rim = new byte[band];
+            _shade = new byte[band];
+
+            for (int y = 0; y < h; y++)
+            {
+                int i = _rowAt[y];
                 for (int x = 0; x < w; x++)
                 {
+                    if (x >= _flatFrom[y] && x < _flatTo[y]) continue;
                     double px = x + 0.5, py = y + 0.5;
                     double d = -Sdf(px, py);                     // distance in from the edge
                     double nx = Sdf(px + 1, py) - Sdf(px - 1, py);
@@ -1348,26 +1747,35 @@ namespace WinPlus
                     // Near the edge the glass shows what's just outside it, squeezed in
                     // (like the thick rim of a lens); the middle stays sharp.
                     double t = Math.Clamp(d / bezel, 0, 1);
-                    double amount = bezel * Bend * (1 - t) * (1 - t);
-                    int i = y * w + x;
-                    _mapR[i] = Sample(px, py, nx, ny, amount * (1 + Dispersion));
-                    _mapG[i] = Sample(px, py, nx, ny, amount);
-                    _mapB[i] = Sample(px, py, nx, ny, amount * (1 - Dispersion));
+                    double amount = bezel * Bend * bendAt[(int)Math.Round(t * Steps)];
+                    _mapR[i] = Sample(px, py, nx, ny, amount * (1 + Dispersion), out _fracR[i]);
+                    _mapG[i] = Sample(px, py, nx, ny, amount, out _fracG[i]);
+                    _mapB[i] = Sample(px, py, nx, ny, amount * (1 - Dispersion), out _fracB[i]);
 
-                    // Rim: a thin bright line, stronger where the edge faces up (light from above).
-                    double edge = Math.Clamp(1 - d / (1.6 * scale), 0, 1);
-                    double facing = 0.35 + 0.65 * Math.Max(0, -ny);
-                    double glow = Math.Clamp(1 - d / (bezel * 0.9), 0, 1);   // soft inner light
-                    double shine = RimShine * (edge * facing + 0.12 * glow * glow * Math.Max(0, -ny));
-                    _rim[i] = (byte)Math.Clamp(shine * 255, 0, 255);
+                    // The edges glow softly (how near the edge, 0–255; the light's strength comes in Compose).
+                    double edge = Math.Clamp(1 - d / (4 * scale), 0, 1);
+                    _rim[i] = (byte)Math.Clamp(edge * edge * 255, 0, 255);
+
+                    // Thickness: a faint shadow a few pixels in, where the bent edge meets the flat middle.
+                    double ring = (d - 3 * scale) / (2.2 * scale);
+                    double dark = Bend * 0.12 * Math.Exp(-ring * ring);
+                    _shade[i] = (byte)Math.Clamp(dark * 255, 0, 255);
+                    i++;
                 }
             }
 
-            int Sample(double px, double py, double nx, double ny, double amount)
+            // The pixel up and to the left of where it really falls, and how far past it (in 256ths).
+            int Sample(double px, double py, double nx, double ny, double amount, out ushort frac)
             {
-                int sx = (int)Math.Round(px + nx * amount) + _margin;
-                int sy = (int)Math.Round(py + ny * amount) + _margin;
-                sx = Math.Clamp(sx, 0, _cw - 1); sy = Math.Clamp(sy, 0, _ch - 1);
+                double ux = px + nx * amount - 0.5 + _margin, uy = py + ny * amount - 0.5 + _margin;
+                int sx = (int)Math.Floor(ux), sy = (int)Math.Floor(uy);
+                int fx = (int)Math.Round((ux - sx) * 256), fy = (int)Math.Round((uy - sy) * 256);
+                if (fx >= 256) { sx++; fx = 0; }
+                if (fy >= 256) { sy++; fy = 0; }
+                // Past the copy's edges: its edge pixel (the four mixed always stay inside the copy).
+                if (sx < 0) { sx = 0; fx = 0; } else if (sx >= _cw - 1) { sx = _cw - 2; fx = 255; }
+                if (sy < 0) { sy = 0; fy = 0; } else if (sy >= _ch - 1) { sy = _ch - 2; fy = 255; }
+                frac = (ushort)((fy << 8) | fx);
                 return sy * _cw + sx;
             }
 

@@ -1290,6 +1290,10 @@ namespace WinPlus
         private void PlaceShared(Share s, bool force)
         {
             if (!s.Lead) RemoveAppBar();   // (the first one on its own line keeps that line's room)
+            // Beside a taskbar piece it goes and comes with the taskbar: a "full-screen app" Windows told it of while it
+            // was on a line of its own (e.g. for a moment as explorer restarted) would keep it away for good, as
+            // nothing tells it that app is gone any more (and the mouse at the edge doesn't bring it, the taskbar does).
+            if (!s.Own && _fullscreen) _fullscreen = false;
             bool stripChanged = !Same(s.Band, _strip);
             _strip = s.Band;
             var target = ShareTarget(s);
@@ -1390,6 +1394,7 @@ namespace WinPlus
             var abd = new CustomTaskbar.APPBARDATA { cbSize = Marshal.SizeOf<CustomTaskbar.APPBARDATA>(), hWnd = _hwnd };
             CustomTaskbar.SHAppBarMessage(1 /* ABM_REMOVE */, ref abd);
             _appBar = false;
+            _fullscreen = false;   // Windows won't say when that full-screen app is gone now
             _reserved = default;
             S.RememberAppBar(IntPtr.Zero);
         }

@@ -891,10 +891,8 @@ namespace WinPlus
             FrontWhenItOpens();
             try
             {
-                if (what.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
-                    Process.Start(new ProcessStartInfo("explorer.exe", "\"" + what + "\"") { UseShellExecute = true });
-                else
-                    Process.Start(new ProcessStartInfo(what) { UseShellExecute = true });
+                // Explorer starts it, so it isn't Wibn's child (Task Manager would count it as part of Wibn).
+                ShellLauncher.Open(what);
             }
             catch (Exception ex) { CrashLog.Write("taskbar launch", ex); }
         }

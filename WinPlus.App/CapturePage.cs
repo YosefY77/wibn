@@ -63,7 +63,7 @@ namespace WinPlus
             // ---- The four shortcuts
             Children.Add(Section(Lang.T("الاختصارات"), 8));
             Children.Add(KeyRow(ScreenCapture.Kind.Region, "", Lang.T("تصوير مكان تحدده"),
-                Lang.T("الشاشة توقف، وتسحب على المكان اللي تبيه أو تضغط على نافذة. بعدها تختار: حفظ، حفظ باسم، أو نسخ")));
+                Lang.T("الشاشة توقف، وتسحب على المكان اللي تبيه أو تضغط على نافذة. بعدها تختار: حفظ، حفظ باسم، نسخ، أو النص (ينسخ الكتابة اللي فيه)")));
             Children.Add(KeyRow(ScreenCapture.Kind.Full, "", Lang.T("تصوير الشاشة كاملة"),
                 Lang.T("يصوّر الشاشة اللي فيها الماوس")));
             Children.Add(KeyRow(ScreenCapture.Kind.Record, "", Lang.T("تسجيل فيديو"),

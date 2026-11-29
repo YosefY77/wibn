@@ -140,7 +140,7 @@ namespace WinPlus
                 {
                     case "open":
                         if (!string.IsNullOrWhiteSpace(item.Target))
-                            Process.Start(new ProcessStartInfo(item.Target) { UseShellExecute = true });
+                            ShellLauncher.Open(item.Target);
                         break;
                     case "mute": Tap(0xAD); break;
                     case "volume_down": Tap(0xAE); break;

@@ -575,7 +575,7 @@ namespace WinPlus
                 "WinPlus", "taskbar.log");
             if (File.Exists(path))
             {
-                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                ShellLauncher.Open(path);
             }
             else
             {

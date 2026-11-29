@@ -251,7 +251,7 @@ namespace WinPlus
             var source = top == IntPtr.Zero ? null : System.Windows.Interop.HwndSource.FromHwnd(top);
             if (source != null)
             {
-                if (source.RootVisual is Window w) { if (w == this || w == _opener) return; }
+                if (source.RootVisual is Window w) { if (w == this || w == _opener || w is GlassMenu) return; }   // its right-click menus are glass menus (their own windows)
                 else return;   // its own menus and tooltips (popups)
             }
             HideIt();
@@ -322,8 +322,8 @@ namespace WinPlus
             try
             {
                 Point at = _card.TranslatePoint(new Point(0, 0), _host);
-                var glass = new LiquidGlass(this, _host, _card, new Thickness(at.X, at.Y, 0, 0), 16, GlassSettings.Widgets, desktop: true,
-                                            tint: Widgets.BackColor());
+                var glass = new LiquidGlass(this, _host, _card, new Thickness(at.X, at.Y, 0, 0), 16, GlassSettings.Widgets,
+                                            tint: Widgets.BackColor(), live: true);   // the screen behind (windows too), even while dragged
                 if (!glass.Available) { ShowPlain(); return; }
                 _glass = glass;
                 _card.BorderBrush = GlassEdge;
@@ -648,11 +648,7 @@ namespace WinPlus
         {
             try
             {
-                Process.Start(new ProcessStartInfo(path)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = File.Exists(path) ? Path.GetDirectoryName(path) ?? "" : path,
-                });
+                ShellLauncher.Open(path, null, File.Exists(path) ? Path.GetDirectoryName(path) ?? "" : path);
                 if (!_pinned) HideIt();
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }

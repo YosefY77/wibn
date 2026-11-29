@@ -34,3 +34,9 @@ endif()
 target_compile_definitions(TaskbarTap PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(TaskbarTap PRIVATE /EHsc /permissive- /bigobj /utf-8 /W3)
 target_link_libraries(TaskbarTap PRIVATE windowsapp ole32 shell32 advapi32)
+
+# Wibn's live glass on the graphics card (loaded by WinPlus.exe only, never into explorer).
+add_library(WibnGlass SHARED glass.cpp)
+target_compile_definitions(WibnGlass PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(WibnGlass PRIVATE /EHsc /permissive- /utf-8 /W3)
+target_link_libraries(WibnGlass PRIVATE d3d11 dxgi dcomp dwmapi)

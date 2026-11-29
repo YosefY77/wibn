@@ -12,8 +12,8 @@ namespace WinPlus
     /// <summary>
     /// The frozen screen for picking a part of it: drag a box, or click a window
     /// (left click, no drag) to take that whole window. Nothing is picked just by
-    /// hovering. Once there's a box, a bar under it offers Save, Save as and Copy
-    /// (Enter saves, Ctrl+C copies); dragging again starts a new box.
+    /// hovering. Once there's a box, a bar under it offers Save, Save as, Copy and Text
+    /// (Enter saves, Ctrl+C copies, Ctrl+T reads the writing in it); dragging again starts a new box.
     ///
     /// The box is always plain (a white line). With the glass on, the bar of buttons
     /// looks like Liquid Glass: what's around bends at the rounded edges, the colors
@@ -26,7 +26,7 @@ namespace WinPlus
     /// </summary>
     internal sealed class RegionPicker : Form
     {
-        public enum Choice { Save, SaveAs, Copy }
+        public enum Choice { Save, SaveAs, Copy, Text }
 
         // The glass: sizes in pixels at 100%; the rest from the Screen capture page.
         private const double Bezel = 20, Radius = 16;
@@ -59,6 +59,7 @@ namespace WinPlus
             (Choice.Save, "", Lang.T("حفظ")),
             (Choice.SaveAs, "", Lang.T("حفظ باسم")),
             (Choice.Copy, "", Lang.T("نسخ")),
+            (Choice.Text, "", Lang.T("النص")),
         };
 
         public RegionPicker(Bitmap frozen, Rectangle all, List<Rectangle> windows, Rectangle hintScreen)
@@ -135,6 +136,7 @@ namespace WinPlus
             if (e.KeyCode == Keys.Escape) Close();
             else if (_picked && e.KeyCode == Keys.Enter) Finish(Choice.Save);
             else if (_picked && e.Control && e.KeyCode == Keys.C) Finish(Choice.Copy);
+            else if (_picked && e.Control && e.KeyCode == Keys.T) Finish(Choice.Text);
             else if (_picked && e.Control && e.KeyCode == Keys.S) Finish(e.Shift ? Choice.SaveAs : Choice.Save);
         }
 
@@ -224,7 +226,7 @@ namespace WinPlus
             Invalidate(HintRect());
         }
 
-        // ---- The bar: Save · Save as · Copy ----------------------------------------------------
+        // ---- The bar: Save · Save as · Copy · Text ----------------------------------------------------
 
         private Font? _barFont, _iconFont;
         private Font BarFont => _barFont ??= new Font("Segoe UI", 14f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);

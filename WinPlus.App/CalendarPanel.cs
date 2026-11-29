@@ -355,7 +355,7 @@ namespace WinPlus
             var source = top == IntPtr.Zero ? null : System.Windows.Interop.HwndSource.FromHwnd(top);
             if (source != null)
             {
-                if (source.RootVisual is Window w) { if (w == this || w == _opener) return; }
+                if (source.RootVisual is Window w) { if (w == this || w == _opener || w is GlassMenu) return; }   // its right-click menus are glass menus
                 else return;   // its own menus and tooltips
             }
             HideIt();

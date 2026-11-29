@@ -376,7 +376,7 @@ namespace WinPlus
             }
         }
 
-        private static void Start(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        private static void Start(string target) => ShellLauncher.Open(target);
 
         private static void Open(string path)
         {
@@ -387,11 +387,7 @@ namespace WinPlus
                     MessageBox.Show(Lang.T("ما لقيته، يمكن انحذف أو انتقل:") + "\n" + path, "Wibn", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                Process.Start(new ProcessStartInfo(path)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = File.Exists(path) ? Path.GetDirectoryName(path) ?? "" : path,
-                });
+                ShellLauncher.Open(path, null, File.Exists(path) ? Path.GetDirectoryName(path) ?? "" : path);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
         }

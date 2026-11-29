@@ -49,7 +49,7 @@ namespace WinPlus
             {
                 try
                 {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dlg.ResultPath) { UseShellExecute = true });
+                    ShellLauncher.Open(dlg.ResultPath);
                 }
                 catch { }
                 // Lock it again with the same password once it's closed.

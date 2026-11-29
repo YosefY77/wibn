@@ -1444,7 +1444,19 @@ namespace WinPlus
         /// <summary>Where an icon's button is on the screen, in pixels (null if this bar doesn't show it).</summary>
         public CustomTaskbar.RECT? TrayIconRect(TrayHost.Icon icon)
         {
-            if (!_shown || !_trayViews.TryGetValue(icon, out var v) || !v.IsVisible) return null;
+            if (!_shown) return null;
+            if (_trayViews.TryGetValue(icon, out var v) && v.IsVisible) return ScreenRect(v);
+            // Under the arrow: its button in the open panel.
+            if (_flyout?.IsOpen == true && _flyout.IconRect(icon) is { } r) return r;
+            return null;
+        }
+
+        /// <summary>The arrow's place on the screen (for icons under it when its panel is closed).</summary>
+        public CustomTaskbar.RECT? ChevronRect() =>
+            _shown && _chevron is { IsVisible: true } c ? ScreenRect(c) : null;
+
+        internal static CustomTaskbar.RECT ScreenRect(FrameworkElement v)
+        {
             var a = v.PointToScreen(new Point(0, 0));
             var z = v.PointToScreen(new Point(v.ActualWidth, v.ActualHeight));
             return new CustomTaskbar.RECT

@@ -273,7 +273,7 @@ namespace WinPlus
                 {
                     var parts = line.Split('|');
                     if (parts.Length < 1 || !File.Exists(parts[0])) continue;
-                    try { Process.Start(new ProcessStartInfo(parts[0], parts.Length > 1 ? parts[1] : "") { UseShellExecute = true }); } catch { }
+                    try { ShellLauncher.Open(parts[0], parts.Length > 1 ? parts[1] : null); } catch { }
                 }
                 File.Delete(ClosedAppsFile);
             }

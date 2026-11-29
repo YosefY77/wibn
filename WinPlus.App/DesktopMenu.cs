@@ -305,13 +305,13 @@ namespace WinPlus
 
         private static void Open(string target)
         {
-            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch { }
+            try { ShellLauncher.Open(target); } catch { }
         }
 
         private static void Terminal(string desktop)
         {
-            try { Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{desktop}\"") { UseShellExecute = true }); }
-            catch { try { Process.Start(new ProcessStartInfo("powershell.exe") { WorkingDirectory = desktop, UseShellExecute = true }); } catch { } }
+            try { ShellLauncher.Open("wt.exe", $"-d \"{desktop}\""); }
+            catch { try { ShellLauncher.Open("powershell.exe", null, desktop); } catch { } }
         }
 
         // ---- Native ---------------------------------------------------------------------------------
@@ -612,8 +612,8 @@ namespace WinPlus
             if (_closed || !GlassSettings.Widgets.On) return;
             try
             {
-                // The desktop behind it, like the widgets' glass (it opens over the desktop).
-                var glass = new LiquidGlass(this, _host, _card, new Thickness(0), 10, GlassSettings.Widgets, desktop: true, tint: Widgets.BackColor());
+                // What's on the screen behind it (windows too, not only the wallpaper).
+                var glass = new LiquidGlass(this, _host, _card, new Thickness(0), 10, GlassSettings.Widgets, tint: Widgets.BackColor());
                 if (!glass.Available) return;
                 _glass = glass;
                 glass.LightBehindChanged += light => SetInk(light);

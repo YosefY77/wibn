@@ -77,6 +77,15 @@ namespace WinPlus
 
         public bool IsOpen => !_closed;
 
+        private readonly System.Collections.Generic.Dictionary<TrayHost.Icon, FrameworkElement> _views = new();
+
+        /// <summary>Where an icon's button is in this panel, in screen pixels (null if it isn't here).</summary>
+        public CustomTaskbar.RECT? IconRect(TrayHost.Icon icon)
+        {
+            if (_closed || !_views.TryGetValue(icon, out var v) || !v.IsVisible) return null;
+            return TaskbarBar.ScreenRect(v);
+        }
+
         // ---- Look -----------------------------------------------------------------------------------
 
         private void ApplyLook()
@@ -132,7 +141,13 @@ namespace WinPlus
             else
             {
                 var wrap = new WrapPanel { MaxWidth = 5 * 40, Orientation = Orientation.Horizontal };
-                foreach (var i in hidden) wrap.Children.Add(new TrayIconView(_bar, i, 40, onBar: false));
+                _views.Clear();
+                foreach (var i in hidden)
+                {
+                    var v = new TrayIconView(_bar, i, 40, onBar: false);
+                    _views[i] = v;
+                    wrap.Children.Add(v);
+                }
                 stack.Children.Add(wrap);
             }
             var arrange = new TextBlock

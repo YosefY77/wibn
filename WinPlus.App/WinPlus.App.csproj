@@ -20,7 +20,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Release builds get the number from the git tag (v1.2.3 → 1.2.3). -->
-    <Version>3.1</Version>
+    <Version>3.2</Version>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -62,5 +62,9 @@
        (package.ps1) works on its own. -->
   <ItemGroup Condition="Exists('..\TaskbarTap\build\Release\TaskbarTap.dll')">
     <EmbeddedResource Include="..\TaskbarTap\build\Release\TaskbarTap.dll" LogicalName="WinPlus.TaskbarTap.dll" />
+  </ItemGroup>
+  <!-- The live glass on the graphics card (built with TaskbarTap, same CMake project). -->
+  <ItemGroup Condition="Exists('..\TaskbarTap\build\Release\WibnGlass.dll')">
+    <EmbeddedResource Include="..\TaskbarTap\build\Release\WibnGlass.dll" LogicalName="WinPlus.WibnGlass.dll" />
   </ItemGroup>
 </Project>

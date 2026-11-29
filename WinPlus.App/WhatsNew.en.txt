@@ -1,23 +1,13 @@
-# What's new, one line per change (English). Lines starting with # are skipped.
-- Much less memory used with "Show in streams" on
-- Fixed the mouse pointer hitching on a click with the minimize animation on
-- Fixed a glass that could freeze on an old frame of the video wallpaper
-- Apps you removed from Wibn's bar (like Steam games) no longer come back after the update
-- The info bar goes back to its length after a long text on it is gone
-- The mouse wheel on Store apps on the taskbar now changes their volume
-- The suggestion box is gone; a button to support the developer is on the General page
-- Switching to a video wallpaper no longer flashes a random frame of it at the start
-- The minimize animation is always one of Wibn's now; Windows' usual animation option is gone
-- Adding a page to favorites puts a shortcut to it at the top; it stays in its own place too
-- A long title on the playback bar and the Now playing widget slides to show all of it, then starts again
-- Every setting that had no icon has one now
-- Wibn's window is a normal window now and no longer stays above the others
-- New: "Pin on top" in any window's title-bar menu (turn it on in the General page)
-- Fixed titles with both Arabic and English showing reversed on the playback bar
-- New: the desktop panel groups your files into programs, games, folders and files, with an arrange button to drag the groups into the order you want
-- New: right-click any item in the desktop panel → "Classify as…" to make it a game, a program or a file
-- The playback bar no longer shows videos you didn't play (ones that play by themselves for a moment, or pages with a paused video)
-- Wibn's hidden taskbar comes back only when the mouse is at its own spot on the edge, not anywhere along it
-- The sign-in for downloading videos is now saved encrypted with your Windows account, Wibn paces its requests to protect your account, and it checks the download tools' fingerprint before running them
-- The suggestion box is back on the General page, safely: pick a suggestion, complaint or bug, and only the developer gets it, without your name or anything about your PC
-- The Send files feature is gone, and its tool (sendme) is removed from your PC by itself
+﻿# What's new, one line per change (English). Lines starting with # are skipped.
+- New: a "Text" button when capturing part of the screen (or Ctrl+T) copies the writing in it right away, line by line
+- Fix: the taskbar now hides over maximized windows that don't fill the whole screen (like Photoshop)
+- Fix: apps you open from Wibn (taskbar, shortcuts, quick bar) no longer show up under Wibn in Task Manager, so it doesn't look like Wibn uses lots of memory
+- Fix: right-click menus of the icons under the arrow next to the clock now open at the icon, not in the screen corner
+- Improved: the glass of the desktop panel and the right-click menus now shows everything behind it, windows too, not just the wallpaper
+- Fix: the desktop panel no longer disappears when you pick something from a file's or app's right-click menu
+- Improved: the glass looks more like real glass: crisper bending at the edges, a highlight from the top with a faint reflection on the far side, and smoother frost
+- Improved: the glass edges are smooth now, no visible pixels
+- New: the glass of the taskbar, the bars and the desktop panel is now drawn by the graphics card at your screen's own frame rate (60, 144 or more), so what's behind it moves smoothly and it barely uses the processor
+- Improved: no more white edges around the glass; its edges now glow softly, brighter near the mouse, following it over any glass
+- Improved: the glass uses less memory (about half for widgets, menus and the calendar)
+- Fixed: info bars beside the taskbar sometimes disappeared and only came back after restarting Wibn

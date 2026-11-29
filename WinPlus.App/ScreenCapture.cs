@@ -263,6 +263,7 @@ namespace WinPlus
                     part = frozen.Clone(r, PixelFormat.Format32bppArgb);
                     choice = p.Choice;
                 }
+                if (choice == RegionPicker.Choice.Text) { TextGrabber.Show(part); return; }   // it disposes it
                 using (part)
                 {
                     switch (choice)
