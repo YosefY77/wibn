@@ -1,13 +1,11 @@
 ﻿# What's new, one line per change (English). Lines starting with # are skipped.
-- New: a "Text" button when capturing part of the screen (or Ctrl+T) copies the writing in it right away, line by line
-- Fix: the taskbar now hides over maximized windows that don't fill the whole screen (like Photoshop)
-- Fix: apps you open from Wibn (taskbar, shortcuts, quick bar) no longer show up under Wibn in Task Manager, so it doesn't look like Wibn uses lots of memory
-- Fix: right-click menus of the icons under the arrow next to the clock now open at the icon, not in the screen corner
-- Improved: the glass of the desktop panel and the right-click menus now shows everything behind it, windows too, not just the wallpaper
-- Fix: the desktop panel no longer disappears when you pick something from a file's or app's right-click menu
-- Improved: the glass looks more like real glass: crisper bending at the edges, a highlight from the top with a faint reflection on the far side, and smoother frost
-- Improved: the glass edges are smooth now, no visible pixels
-- New: the glass of the taskbar, the bars and the desktop panel is now drawn by the graphics card at your screen's own frame rate (60, 144 or more), so what's behind it moves smoothly and it barely uses the processor
-- Improved: no more white edges around the glass; its edges now glow softly, brighter near the mouse, following it over any glass
-- Improved: the glass uses less memory (about half for widgets, menus and the calendar)
-- Fixed: info bars beside the taskbar sometimes disappeared and only came back after restarting Wibn
+- Fix: the right-click menu of the icons under the arrow next to the clock now really opens at the icon, not at the arrow
+- Fix: the taskbar no longer stays see-through with no glass when Wibn can't copy the screen; its glass is drawn the old way instead
+- Fix: when an app can't be found, the fallback works again (PowerShell when Windows Terminal isn't there) and "not found" shows
+- Fix: the taskbar's glass no longer shows an old picture of what was behind it after it hides and comes back
+- Improved: the taskbar's glass no longer uses the graphics card while it's hidden (e.g. during a full-screen game)
+- Fix: the glass goes back on the graphics card after a driver update and after streaming ends, without restarting Wibn
+- Fix: info bars no longer show over a full-screen game or app after they move
+- Fix: the glass no longer flashes black for a moment when it starts again
+- Fix: Wibn no longer holds more memory each time the screen resolution changes or a screen is plugged in or out
+- Fix: the wallpaper no longer jumps or shifts a little after the change animation ends; what shows during it is exactly what Windows shows after

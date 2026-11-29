@@ -345,6 +345,8 @@ namespace WinPlus
         {
             foreach (var b in _bars.Values)
                 if (b.TrayIconRect(icon) is { } r) return r;
+            // Just clicked in the arrow's panel (it closed as the click went to the app): where it was.
+            if (TrayFlyout.Remembered(icon) is { } was) return was;
             // Not shown anywhere (under a closed arrow): the arrow, never Windows' hidden taskbar corner.
             foreach (var b in _bars.Values)
                 if (b.ChevronRect() is { } c) return c;
@@ -879,6 +881,16 @@ namespace WinPlus
         public static void ShowWindowsTaskbars()
         {
             foreach (var t in Trays()) ShowWindow(t, SW_SHOWNA);
+        }
+
+        /// <summary>A real full-screen window (it covers the whole screen, like Windows means it; maximized doesn't count).</summary>
+        internal static bool FillsScreen(IntPtr fg, RECT monitor)
+        {
+            if (fg == IntPtr.Zero || TaskbarApps.Ours.Contains(fg) || !IsWindowVisible(fg) || IsIconic(fg)) return false;
+            string cls = ClassOf(fg);
+            if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+            if (IsShellPopup(fg) || !GetWindowRect(fg, out RECT r)) return false;
+            return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom;
         }
 
         private static bool IsFullscreenOn(IntPtr fg, RECT monitor)

@@ -567,6 +567,10 @@ namespace WinPlus
 
         private static bool SetWindowsWallpaper(string file)
         {
+            // Each screen gets a copy cut to its size, the way our window shows it, so nothing moves when our window
+            // goes (see WallpaperTransition.SaveFitted). Only if that can't be done: the picture itself, filled.
+            try { if (Sta.Run(() => SetFittedPerScreen(file)).GetAwaiter().GetResult()) return true; }
+            catch (Exception ex) { CrashLog.Write("fitted wallpaper", ex); }
             try
             {
                 using (var key = Registry.CurrentUser.CreateSubKey(@"Control Panel\Desktop"))
@@ -581,6 +585,87 @@ namespace WinPlus
                 CrashLog.Write("set wallpaper", ex);
                 return false;
             }
+        }
+
+        /// <summary>Every screen gets its own copy of the picture, cut to its size. False if Windows won't take them.</summary>
+        private static bool SetFittedPerScreen(string file)
+        {
+            var screens = System.Windows.Forms.Screen.AllScreens;
+            int maxW = screens.Max(sc => sc.Bounds.Width);
+            // Decoded exactly as the transition's picture is (see Layer.ShowAsync), so it's the same pixels.
+            if (Load(file, maxW) is not BitmapSource pic) return false;
+            var dw = (IDesktopWallpaper)new DesktopWallpaperClass();
+            try
+            {
+                uint count = dw.GetMonitorDevicePathCount();
+                var jobs = new List<(string Id, string File)>();
+                for (uint i = 0; i < count; i++)
+                {
+                    string id = dw.GetMonitorDevicePathAt(i);
+                    RECT r;
+                    try { r = dw.GetMonitorRECT(id); } catch { continue; }   // a screen that's off
+                    int w = r.Right - r.Left, h = r.Bottom - r.Top;
+                    if (w <= 0 || h <= 0) continue;
+                    string fitted = CacheFile(file, $"fit{w}x{h}");
+                    if (!File.Exists(fitted) && !WallpaperTransition.SaveFitted(pic, w, h, fitted)) return false;
+                    jobs.Add((id, fitted));
+                }
+                if (jobs.Count == 0) return false;
+                using (var key = Registry.CurrentUser.CreateSubKey(@"Control Panel\Desktop"))
+                {
+                    key.SetValue("WallpaperStyle", "10");
+                    key.SetValue("TileWallpaper", "0");
+                }
+                dw.SetPosition(4 /* DWPOS_FILL: a copy the screen's size shows as it is */);
+                foreach (var (id, fitted) in jobs) dw.SetWallpaper(id, fitted);
+            }
+            finally { Marshal.ReleaseComObject(dw); }
+            // What SPI_SETDESKWALLPAPER told every window (the glass of the bars and widgets listens for it).
+            SendMessageTimeout(new IntPtr(0xFFFF) /* HWND_BROADCAST */, 0x001A /* WM_SETTINGCHANGE */, new IntPtr(0x14), IntPtr.Zero,
+                               0x0002 /* ABORTIFHUNG */, 1000, out _);
+            return true;
+        }
+
+        /// <summary>The picture Windows shows on the screen with these bounds now (its file), or null.</summary>
+        internal static string? WindowsWallpaperOn(System.Drawing.Rectangle bounds)
+        {
+            try
+            {
+                var dw = (IDesktopWallpaper)new DesktopWallpaperClass();
+                try
+                {
+                    uint count = dw.GetMonitorDevicePathCount();
+                    for (uint i = 0; i < count; i++)
+                    {
+                        string id = dw.GetMonitorDevicePathAt(i);
+                        RECT r;
+                        try { r = dw.GetMonitorRECT(id); } catch { continue; }
+                        if (r.Left != bounds.Left || r.Top != bounds.Top || r.Right != bounds.Right || r.Bottom != bounds.Bottom) continue;
+                        string path = dw.GetWallpaper(id);
+                        return File.Exists(path) ? path : null;
+                    }
+                }
+                finally { Marshal.ReleaseComObject(dw); }
+            }
+            catch { }
+            return WindowsWallpaper();
+        }
+
+        [ComImport, Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")] private class DesktopWallpaperClass { }
+
+        [ComImport, Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IDesktopWallpaper
+        {
+            void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string? monitorId, [MarshalAs(UnmanagedType.LPWStr)] string wallpaper);
+            [return: MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string? monitorId);
+            [return: MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint index);
+            uint GetMonitorDevicePathCount();
+            RECT GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId);
+            void SetBackgroundColor(uint color);
+            uint GetBackgroundColor();
+            void SetPosition(int position);
+            int GetPosition();
+            // (slideshow and the rest: not used)
         }
 
         /// <summary>The picture Windows shows now (its file), or null.</summary>
@@ -842,13 +927,23 @@ namespace WinPlus
                 var all = System.Windows.Forms.Screen.AllScreens;
                 int maxW = all.Max(sc => sc.Bounds.Width), maxH = all.Max(sc => sc.Bounds.Height);
 
-                // What's on the desktop now: the video's frame (it stops; its last frame stays), or Windows' picture.
-                BitmapSource? from = _player?.Snapshot();
+                // What's on the desktop now: the video's frame (it stops; its last frame stays), or Windows' picture
+                // on each screen (each has its own copy, cut to its size).
+                BitmapSource? snapshot = _player?.Snapshot();
                 _player?.Dispose();
                 _player = null;
                 _resumeAt = -1;
-                if (from == null && WindowsWallpaper() is { } old)
-                    from = await Task.Run(() => Load(old, maxW) as BitmapSource);
+                var froms = new List<BitmapSource?>();
+                var loaded = new Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var w in Screens)
+                {
+                    if (snapshot != null) { froms.Add(snapshot); continue; }
+                    string? old = WindowsWallpaperOn(w.Bounds);
+                    if (old == null) { froms.Add(null); continue; }
+                    if (!loaded.TryGetValue(old, out var pic))
+                        loaded[old] = pic = await Task.Run(() => Load(old, maxW) as BitmapSource);
+                    froms.Add(pic);
+                }
 
                 VideoWallpaper? player = null;
                 BitmapSource? to;
@@ -871,7 +966,7 @@ namespace WinPlus
 
                 var screens = Screens.Select(w => (w.Handle, w.Bounds)).ToList();
                 var wins = Screens.ToList();
-                await Task.Factory.StartNew(() => WallpaperTransition.Run(screens, from, to, fx, origin,
+                await Task.Factory.StartNew(() => WallpaperTransition.Run(screens, froms, to, fx, origin,
                     () => { foreach (var w in wins) w.Reveal(); shown(); }), TaskCreationOptions.LongRunning);
 
                 if (player != null)

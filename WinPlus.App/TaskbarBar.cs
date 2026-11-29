@@ -125,6 +125,7 @@ namespace WinPlus
             TrayHost.Changed += RefreshTray;
             _soon.Tick += (_, _) => { _soon.Stop(); CustomTaskbar.RefreshAll(); };
             Status.Updated += ShowStatus;
+            LiquidGlass.GpuBack += OnGpuBack;
             ContextMenuOpening += (_, e) => e.Handled = true;
             MouseRightButtonUp += (s, e) =>
             {
@@ -1477,6 +1478,13 @@ namespace WinPlus
 
         internal void CloseFlyout() { _flyout?.CloseIt(); _flyout = null; }
 
+        /// <summary>An icon in the panel was clicked: keep where it is (its app asks soon after), then close the panel.</summary>
+        internal void CloseFlyoutFor(TrayHost.Icon icon)
+        {
+            if (_flyout?.IsOpen == true) _flyout.Remember(icon);
+            CloseFlyout();
+        }
+
         // ---- Status and clock --------------------------------------------------------------------
 
         private void ShowStatus()
@@ -1598,7 +1606,7 @@ namespace WinPlus
             Step("refresh", _refresh.Stop);
             Step("glass", StopGlass);
             Step("clock", CloseClockWindow);
-            Step("events", () => { Status.Updated -= ShowStatus; InputLang.Changed -= ShowLang; TrayHost.Changed -= RefreshTray; });
+            Step("events", () => { Status.Updated -= ShowStatus; InputLang.Changed -= ShowLang; TrayHost.Changed -= RefreshTray; LiquidGlass.GpuBack -= OnGpuBack; });
             Step("flyout", () => _flyout?.CloseIt());
             Step("preview", TaskbarPreview.HideNow);
             Step("shell hook", () => { if (_primary) DeregisterShellHookWindow(_hwnd); });
@@ -1681,6 +1689,12 @@ namespace WinPlus
             StopGlass();
             _glassSoon.Stop();
             _glassSoon.Start();
+        }
+
+        /// <summary>Streaming stopped: the glass drawn the old way meanwhile goes back on the graphics card.</summary>
+        private void OnGpuBack()
+        {
+            if (_glasses.Count > 0 && CustomTaskbar.Look == 0) RestartGlass();
         }
 
         private void StopGlass()
@@ -2037,7 +2051,7 @@ namespace WinPlus
         private void OnUp(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            if (!_onBar) _bar.CloseFlyout();   // its menu or window opens next
+            if (!_onBar) _bar.CloseFlyoutFor(_icon);   // its menu or window opens next, where the icon was
             if (e.ChangedButton == MouseButton.Left) TrayHost.LeftUp(_icon, _double);
             else if (e.ChangedButton == MouseButton.Right) TrayHost.RightUp(_icon);
             else if (e.ChangedButton == MouseButton.Middle) TrayHost.MiddleClick(_icon);

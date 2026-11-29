@@ -551,6 +551,7 @@ namespace WinPlus
             ContextMenuOpening += (_, e) => e.Handled = true;
             MouseRightButtonUp += (_, e) => { e.Handled = true; ShowMenu(); };
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+            LiquidGlass.GpuBack += OnGpuBack;
             SetInk(false);
         }
 
@@ -582,6 +583,7 @@ namespace WinPlus
             _reveal.Stop();
             StopSlide();
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+            LiquidGlass.GpuBack -= OnGpuBack;
             _glass?.Dispose();
             _glass = null;
             _edgePreview?.Close();
@@ -1126,6 +1128,12 @@ namespace WinPlus
 
         private DispatcherTimer? _glassSoon;
 
+        /// <summary>Streaming stopped: the glass drawn the old way meanwhile goes back on the graphics card.</summary>
+        private void OnGpuBack()
+        {
+            if (!_closed && _glass != null) RestartGlass();
+        }
+
         private void RestartGlass()
         {
             _glass?.Dispose();
@@ -1370,6 +1378,13 @@ namespace WinPlus
                 if (CustomTaskbar.SHAppBarMessage(0 /* ABM_NEW */, ref nw) == IntPtr.Zero) return want;
                 _appBar = true;
                 S.RememberAppBar(_hwnd);
+                // Windows only says "full-screen app" when one starts: one already running (it was an app bar
+                // before, was removed and comes back) would get no word, and the bar would sit over it.
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    if (_closed || !_appBar || _fullscreen) return;
+                    if (CustomTaskbar.FillsScreen(GetForegroundWindow(), _monitor)) OnFullscreen(true);
+                }));
             }
             var abd = new CustomTaskbar.APPBARDATA { cbSize = Marshal.SizeOf<CustomTaskbar.APPBARDATA>(), hWnd = _hwnd, uEdge = abEdge, rc = want };
             if (query)

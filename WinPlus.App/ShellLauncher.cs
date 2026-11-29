@@ -1,6 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32;
 
 namespace WinPlus
 {
@@ -17,13 +20,44 @@ namespace WinPlus
         public static void Open(string target, string? args = null, string? workingDir = null)
         {
             if (string.IsNullOrWhiteSpace(target)) return;
-            if (ViaExplorer(target, args, workingDir)) return;
+            // Explorer never says when it can't open something (it shows its own error box), so only what
+            // is surely there goes through it. Anything else is started here, which throws when it's missing,
+            // so callers' fallbacks (wt.exe → powershell, "not found" messages) still work.
+            if (Resolves(target) && ViaExplorer(target, args, workingDir)) return;
 
             var psi = new ProcessStartInfo(target) { UseShellExecute = true };
             if (!string.IsNullOrEmpty(args)) psi.Arguments = args;
             if (!string.IsNullOrEmpty(workingDir)) psi.WorkingDirectory = workingDir;
             Process.Start(psi)?.Dispose();
         }
+
+        /// <summary>Is it surely there: a link or shell: path, an existing file or folder, or an exe Windows can find by name?</summary>
+        private static bool Resolves(string target)
+        {
+            try
+            {
+                string t = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
+                // A link or a protocol (https:, mailto:, shell:, ms-settings:...): not a drive letter (C:\).
+                int colon = t.IndexOf(':'), slash = t.IndexOfAny(new[] { '\\', '/' });
+                if (colon > 1 && (slash < 0 || slash > colon)) return true;
+                if (File.Exists(t) || Directory.Exists(t)) return true;
+                if (t.IndexOfAny(new[] { '\\', '/' }) >= 0) return false;   // a path that isn't there
+                // A bare name (wt.exe, notepad): on the PATH, or registered under App Paths.
+                var buf = new StringBuilder(1024);
+                if (SearchPath(null, t, Path.HasExtension(t) ? null : ".exe", buf.Capacity, buf, IntPtr.Zero) > 0) return true;
+                string name = Path.HasExtension(t) ? t : t + ".exe";
+                foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+                {
+                    using var k = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\" + name);
+                    if (k?.GetValue(null) is string p && File.Exists(Environment.ExpandEnvironmentVariables(p.Trim('"')))) return true;
+                }
+                return false;
+            }
+            catch { return false; }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int SearchPath(string? path, string fileName, string? extension, int bufferLength, StringBuilder buffer, IntPtr filePart);
 
         /// <summary>Asks the desktop's Explorer window to run it (IShellDispatch2.ShellExecute).</summary>
         private static bool ViaExplorer(string target, string? args, string? workingDir)

@@ -86,6 +86,25 @@ namespace WinPlus
             return TaskbarBar.ScreenRect(v);
         }
 
+        // The icon clicked last in a panel, and where it was: the panel closes before the app hears the
+        // click, and the app then asks where its icon is (to open its menu next to it).
+        private static TrayHost.Icon? _lastIcon;
+        private static CustomTaskbar.RECT _lastRect;
+        private static DateTime _lastUntil;
+
+        /// <summary>Remembers where an icon in this panel is for a moment (call before the panel closes).</summary>
+        public void Remember(TrayHost.Icon icon)
+        {
+            if (IconRect(icon) is not { } r) return;
+            _lastIcon = icon;
+            _lastRect = r;
+            _lastUntil = DateTime.UtcNow.AddSeconds(3);
+        }
+
+        /// <summary>Where an icon was when it was clicked in a panel that has closed since (null after a moment).</summary>
+        public static CustomTaskbar.RECT? Remembered(TrayHost.Icon icon) =>
+            ReferenceEquals(_lastIcon, icon) && DateTime.UtcNow < _lastUntil ? _lastRect : null;
+
         // ---- Look -----------------------------------------------------------------------------------
 
         private void ApplyLook()
@@ -136,12 +155,12 @@ namespace WinPlus
         {
             var hidden = TrayHost.Icons.Where(i => !i.Hidden && i.Image != null && !TrayHost.OnBar(i)).ToList();
             var stack = new StackPanel();
+            _views.Clear();
             if (hidden.Count == 0)
                 stack.Children.Add(new TextBlock { Text = Lang.T("كل الأيقونات ظاهرة"), Foreground = _ink, Opacity = 0.75, FontSize = 12, Margin = new Thickness(6, 4, 6, 6) });
             else
             {
                 var wrap = new WrapPanel { MaxWidth = 5 * 40, Orientation = Orientation.Horizontal };
-                _views.Clear();
                 foreach (var i in hidden)
                 {
                     var v = new TrayIconView(_bar, i, 40, onBar: false);

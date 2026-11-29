@@ -173,7 +173,7 @@ namespace WinPlus
             // processor). Not while streaming: then the bars are in screen copies and show the wallpaper instead.
             if (_live && !_noGpu && LiveStream)
             {
-                if (StreamSafe) GpuGlass.NoteOnce("streaming: the bars show in screen copies, drawn the old way");
+                if (StreamSafe) { GpuGlass.NoteOnce("streaming: the bars show in screen copies, drawn the old way"); WaitForStreamEnd(); }
                 else if (!GpuGlass.Usable) GpuGlass.NoteOnce("can't be used on this PC");
                 else if (StartGpu(w, h, dpi.DpiScaleX, dpi.DpiScaleY)) { GpuGlass.NoteOnce("on"); return; }
             }
@@ -713,7 +713,7 @@ namespace WinPlus
         {
             if (_gpu == IntPtr.Zero) return;
             if (GpuGlass.State(_gpu) < 0) { GpuGlass.Failed(); FallBackFromGpu(); return; }
-            if (StreamSafe) { FallBackFromGpu(); return; }   // streaming started: the bars show in it, with the wallpaper
+            if (StreamSafe) { FallBackFromGpu(forGood: false); return; }   // streaming started: the bars show in it, with the wallpaper
             HideEdge();
             if (_gpuHwnd == IntPtr.Zero && (_gpuHwnd = GpuGlass.Hwnd(_gpu)) != IntPtr.Zero)
                 lock (LiveWindows) { LiveWindows[_gpuHwnd] = 1; LiveChanged(); }
@@ -757,13 +757,34 @@ namespace WinPlus
             return last;
         }
 
-        /// <summary>The card can't draw it (or streaming started): drawn here from now on.</summary>
-        private void FallBackFromGpu()
+        /// <summary>The card can't draw it (for good), or streaming started (only until it stops): drawn here.</summary>
+        private void FallBackFromGpu(bool forGood = true)
         {
             StopGpu();
-            _noGpu = true;
+            if (forGood) _noGpu = true;
+            else WaitForStreamEnd();
             _running = false;
             try { Start(); } catch (Exception ex) { CrashLog.Write("liquid glass", ex); }
+        }
+
+        /// <summary>Streaming stopped: the bars drawn the old way meanwhile can go back to the graphics card (start their glass again).</summary>
+        public static event Action? GpuBack;
+        private static System.Windows.Threading.DispatcherTimer? _streamWatch;
+
+        /// <summary>Watches (every 2 seconds) for streaming to stop, then tells the bars once.</summary>
+        private static void WaitForStreamEnd()
+        {
+            if (_streamWatch != null || Application.Current == null) return;
+            _streamWatch = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background,
+                                                                        Application.Current.Dispatcher) { Interval = TimeSpan.FromSeconds(2) };
+            _streamWatch.Tick += (_, _) =>
+            {
+                if (StreamSafe) return;
+                _streamWatch?.Stop();
+                _streamWatch = null;
+                try { GpuBack?.Invoke(); } catch (Exception ex) { CrashLog.Write("glass back on the card", ex); }
+            };
+            _streamWatch.Start();
         }
 
         public void Dispose()   // the thread stops and cleans up by itself
@@ -909,6 +930,7 @@ namespace WinPlus
                 {
                     _running = false;
                     _ready = false;
+                    _hasFrame = false;   // started again: no drawing again with new light before a new picture (it'd be black)
                     FreeGdi();
                 }
                 // Its big buffers go (the card keeps only its last picture), and the memory goes back

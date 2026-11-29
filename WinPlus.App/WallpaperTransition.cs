@@ -40,17 +40,19 @@ namespace WinPlus
         /// Plays the transition on every screen (blocks until done; call it off the UI thread).
         /// <paramref name="shown"/> runs once the old picture is in the windows (they can be made visible).
         /// </summary>
-        public static void Run(List<(IntPtr Hwnd, System.Drawing.Rectangle Bounds)> screens, BitmapSource? from, BitmapSource to,
+        /// <param name="froms">What each screen shows now (in the same order as <paramref name="screens"/>).</param>
+        public static void Run(List<(IntPtr Hwnd, System.Drawing.Rectangle Bounds)> screens, IReadOnlyList<BitmapSource?> froms, BitmapSource to,
                                Wallpapers.Transition fx, System.Drawing.Point? origin, Action shown)
         {
             if (fx == Wallpapers.Transition.Random) fx = Picks[Random.Shared.Next(Picks.Length)];
             var list = new List<Screen>();
             try
             {
-                foreach (var (hwnd, b) in screens)
+                for (int i = 0; i < screens.Count; i++)
                 {
+                    var (hwnd, b) = screens[i];
                     var s = new Screen(hwnd, b.Width, b.Height);
-                    s.Old.Draw(from);
+                    s.Old.Draw(i < froms.Count ? froms[i] : null);
                     s.New.Draw(to);
                     var o = origin is { } p && b.Contains(p) ? new System.Drawing.Point(p.X - b.X, p.Y - b.Y) : new System.Drawing.Point(b.Width / 2, b.Height / 2);
                     s.Cx = o.X; s.Cy = o.Y;
@@ -88,6 +90,27 @@ namespace WinPlus
             {
                 foreach (var s in list) s.Dispose();
             }
+        }
+
+        /// <summary>
+        /// Saves the picture cut to exactly one screen's size, drawn the same way as the transition draws it.
+        /// Windows gets this copy as its wallpaper: its own "Fill" doesn't cut a picture quite in the middle (on a
+        /// 1920 x 1080 screen it sat about 12 pixels higher), so when our window went the picture jumped. A copy
+        /// already the screen's size is shown as it is.
+        /// </summary>
+        public static bool SaveFitted(BitmapSource pic, int w, int h, string file)
+        {
+            if (w <= 0 || h <= 0) return false;
+            using var s = new Surface(w, h);
+            s.Draw(pic);
+            GdiFlush();
+            var frame = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, s.Bits, w * h * 4, w * 4);
+            var enc = new JpegBitmapEncoder { QualityLevel = 95 };
+            enc.Frames.Add(BitmapFrame.Create(frame));
+            string tmp = file + ".tmp";
+            using (var fs = System.IO.File.Create(tmp)) enc.Save(fs);
+            System.IO.File.Move(tmp, file, true);
+            return true;
         }
 
         private static double EaseInOut(double t) => t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
@@ -295,6 +318,7 @@ namespace WinPlus
         private sealed class Surface : IDisposable
         {
             public readonly IntPtr Dc;
+            public readonly IntPtr Bits;   // the pixels (top row first, 4 bytes each)
             private readonly IntPtr _bmp, _old;
             private readonly int _w, _h;
 
@@ -303,7 +327,7 @@ namespace WinPlus
                 _w = w; _h = h;
                 Dc = CreateCompatibleDC(IntPtr.Zero);
                 var bmi = new BITMAPINFOHEADER { biSize = (uint)sizeof(BITMAPINFOHEADER), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
-                _bmp = CreateDIBSection(Dc, ref bmi, 0, out _, IntPtr.Zero, 0);
+                _bmp = CreateDIBSection(Dc, ref bmi, 0, out Bits, IntPtr.Zero, 0);
                 _old = SelectObject(Dc, _bmp);
             }
 

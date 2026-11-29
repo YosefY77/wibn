@@ -197,6 +197,7 @@ struct Output
     bool unsupported = false;
     std::vector<RECT> changed;         // this round, on the desktop
     bool seen = false;                 // still there at the last look
+    bool fresh = false;                // the kept picture is the screen as it is (not one from before a pause)
 };
 
 struct Gpu
@@ -211,7 +212,8 @@ struct Gpu
     ComPtr<ID3D11PixelShader> blurH, blurV, final_;
     ComPtr<ID3D11Buffer> cb;
     ComPtr<ID3D11SamplerState> smp;
-    bool broken = false;
+    bool broken = false;               // it couldn't be set up: never tried again
+    bool lost = false;                 // the card was reset (driver update, TDR): a new one is made for it
 };
 
 struct Glass
@@ -243,6 +245,7 @@ struct Glass
     int k = 1, margin = 0;
     int x = INT_MIN, y = INT_MIN;      // where it is on the screen now
     bool shown = false, drawnOnce = false;
+    ULONGLONG waitingSince = 0;        // shown but no picture of the screen to draw from yet (since then)
     float drawnOpacity = -1;
     ULONGLONG cloakCheckedAt = 0;
     bool ownerCloaked = false;
@@ -265,7 +268,8 @@ static HANDLE g_thread = nullptr;
 static std::atomic<ULONGLONG> g_pauseUntil{ 0 };
 static std::atomic<bool> g_resumeFull{ false };
 static std::atomic<long> g_frames{ 0 }, g_renders{ 0 };
-static RECT g_lastChanged{};   // tests: where the last frame changed
+static RECT g_lastChanged{};   // tests: where the last frame changed (g_testLock)
+static std::mutex g_testLock;  // the tests' calls come from Wibn's thread, the frames on the render thread
 static wchar_t g_error[512] = L"";
 static ULONGLONG g_outputsAt = 0;
 static float g_bendMax = 1.0f;
@@ -328,8 +332,10 @@ static Gpu* GpuFor(IDXGIAdapter1* adapter)
 {
     DXGI_ADAPTER_DESC1 ad{};
     adapter->GetDesc1(&ad);
+    // A card that was reset is skipped (a new one is made below); the old one stays in the list, as glasses may
+    // still point at it until they're set up again.
     for (auto* g : g_gpus)
-        if (g->luid.LowPart == ad.AdapterLuid.LowPart && g->luid.HighPart == ad.AdapterLuid.HighPart) return g->broken ? nullptr : g;
+        if (!g->lost && g->luid.LowPart == ad.AdapterLuid.LowPart && g->luid.HighPart == ad.AdapterLuid.HighPart) return g->broken ? nullptr : g;
     auto* g = new Gpu();
     g->luid = ad.AdapterLuid;
     g->adapter = adapter;
@@ -354,9 +360,9 @@ static Gpu* GpuFor(IDXGIAdapter1* adapter)
 /// Every screen and the card it's on (looked at again now and then: screens come and go).
 static void LookAtOutputs()
 {
-    for (auto* o : g_outputs) o->seen = false;
     ComPtr<IDXGIFactory1> f;
-    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&f)))) return;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&f)))) return;   // (the screens stay as they were)
+    for (auto* o : g_outputs) o->seen = false;
     ComPtr<IDXGIAdapter1> a;
     for (UINT ai = 0; f->EnumAdapters1(ai, &a) != DXGI_ERROR_NOT_FOUND; ai++, a.Reset())
     {
@@ -370,28 +376,37 @@ static void LookAtOutputs()
             for (auto* o : g_outputs)
                 if (EqualRect(&o->rect, &od.DesktopCoordinates) && !o->seen) { found = o; break; }
             bool rotated = od.Rotation != DXGI_MODE_ROTATION_IDENTITY && od.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED;
-            if (found && found->rotated == rotated) { found->seen = true; continue; }
+            // The same screen, unless its card was reset: then it's set up again on a new one.
+            if (found && found->rotated == rotated && !(found->gpu && found->gpu->lost)) { found->seen = true; continue; }
             auto* o = found ? found : new Output();
             if (!found) g_outputs.push_back(o);
             o->seen = true;
             o->rect = od.DesktopCoordinates;
             o->rotated = rotated;
-            o->dup.Reset(); o->desk.Reset(); o->deskView.Reset();
-            o->full = true; o->unsupported = false; o->retryAt = 0;
+            o->dup.Reset(); o->desk.Reset(); o->deskView.Reset(); o->out.Reset();
+            o->full = true; o->unsupported = false; o->retryAt = 0; o->fresh = false;
             out.As(&o->out);
             o->gpu = o->out ? GpuFor(a.Get()) : nullptr;
             if (!o->gpu || rotated) o->unsupported = true;
         }
     }
-    // A screen that's gone: its copy goes too (the glasses there move to the nearest screen).
-    for (auto* o : g_outputs)
-        if (!o->seen) { o->dup.Reset(); o->desk.Reset(); o->deskView.Reset(); o->changed.clear(); }
+    // A screen that's gone (or now another size): it goes, with its copy (the glasses there move to the nearest
+    // screen). Kept, they piled up with every resolution change or dock and undock.
+    for (size_t i = 0; i < g_outputs.size();)
+    {
+        auto* o = g_outputs[i];
+        if (o->seen) { i++; continue; }
+        for (auto* g : g_glasses)
+            if (g->output == o) g->output = nullptr;
+        delete o;
+        g_outputs.erase(g_outputs.begin() + i);
+    }
 }
 
 static bool StartDuplication(Output* o)
 {
     if (o->dup) return true;
-    if (o->unsupported || !o->gpu || !o->out) return false;
+    if (o->unsupported || !o->gpu || o->gpu->lost || !o->out) return false;
     ULONGLONG now = GetTickCount64();
     if (now < o->retryAt) return false;
     HRESULT hr = E_FAIL;
@@ -425,7 +440,9 @@ static void TakeFrame(Output* o)
     if (FAILED(hr))
     {
         o->dup.Reset();
+        o->fresh = false;
         o->retryAt = GetTickCount64() + (hr == DXGI_ERROR_ACCESS_LOST ? 50 : 500);
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) { o->gpu->lost = true; g_outputsAt = 0; }
         return;
     }
     g_frames++;
@@ -455,7 +472,7 @@ static void TakeFrame(Output* o)
                 bool full = o->full;
                 std::vector<BYTE> meta;
                 UINT need = info.TotalMetadataBufferSize;
-                g_lastChanged = {};
+                RECT changedNow{};
                 if (!full && need > 0)
                 {
                     meta.resize(need);
@@ -476,7 +493,7 @@ static void TakeFrame(Output* o)
                                 ctx->CopySubresourceRegion(o->desk.Get(), 0, box.left, box.top, 0, tex.Get(), 0, &box);
                                 RECT d{ r.left + o->rect.left, r.top + o->rect.top, r.right + o->rect.left, r.bottom + o->rect.top };
                                 o->changed.push_back(d);
-                                UnionRect(&g_lastChanged, &g_lastChanged, &d);
+                                UnionRect(&changedNow, &changedNow, &d);
                             };
                             for (UINT i = 0; i < moveBytes / sizeof(DXGI_OUTDUPL_MOVE_RECT); i++) add(moves[i].DestinationRect);
                             for (UINT i = 0; i < dirtyBytes / sizeof(RECT); i++) add(dirty[i]);
@@ -490,7 +507,10 @@ static void TakeFrame(Output* o)
                     o->changed.clear();
                     o->changed.push_back(o->rect);
                     o->full = false;
+                    o->fresh = true;
                 }
+                std::lock_guard<std::mutex> l(g_testLock);
+                g_lastChanged = changedNow;
             }
         }
     }
@@ -617,8 +637,13 @@ static void SaveBmp(Glass* g)
     gpu->ctx->CopyResource(copy.Get(), back.Get());
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(gpu->ctx->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &m))) return;
+    std::wstring path;
+    {
+        std::lock_guard<std::mutex> l(g_testLock);   // wg_save may set a new one meanwhile
+        path = g->savePath;
+    }
     FILE* f = nullptr;
-    if (_wfopen_s(&f, g->savePath.c_str(), L"wb") == 0 && f)
+    if (!path.empty() && _wfopen_s(&f, path.c_str(), L"wb") == 0 && f)
     {
         BITMAPFILEHEADER fh{}; BITMAPINFOHEADER ih{};
         ih.biSize = sizeof(ih); ih.biWidth = td.Width; ih.biHeight = -(LONG)td.Height; ih.biPlanes = 1; ih.biBitCount = 32;
@@ -804,6 +829,9 @@ static void Step(Glass* g, bool paused)
     if (!visible)
     {
         if (g->shown) { ShowWindow(g->hwnd, SW_HIDE); g->shown = false; }
+        // Back later: a new picture first, never the one of what was behind it before it went.
+        g->drawnOnce = false;
+        g->waitingSince = 0;
         return;
     }
     RECT wr{};
@@ -814,13 +842,30 @@ static void Step(Glass* g, bool paused)
     // On which screen (and card) it is now.
     Output* o = OutputAt(x + g->w / 2, y + g->h / 2);
     if (!o || o->unsupported || !o->gpu) { g->state = -1; return; }
+    if (o->gpu->lost)   // its card was reset: set up on the new one at the next look at the screens
+    {
+        if (g->shown) { ShowWindow(g->hwnd, SW_HIDE); g->shown = false; }
+        if (g->gpu == o->gpu) FreeGlass(g);
+        g->drawnOnce = false;
+        g_outputsAt = 0;
+        return;
+    }
     if (o->gpu != g->gpu || !g->ready)
     {
         if (!SetUp(g, o->gpu)) { g->state = -1; return; }
     }
     g->output = o;
-    if (!StartDuplication(o) && !o->desk) return;   // no picture of the screen yet
-    if (!o->desk) return;
+    StartDuplication(o);
+    // No picture of the screen to draw from (or, for a first picture, only an old one): wait for one. A glass
+    // that never gets one (the screen can't be copied: too many apps copying it, access denied) gives up after a
+    // while, so Wibn draws it the other way instead of the bar staying see-through.
+    if (!o->desk || (!g->drawnOnce && !o->fresh))
+    {
+        if (g->waitingSince == 0) g->waitingSince = now;
+        else if (g->state == 0 && now - g->waitingSince > 8000) { Note(L"no picture of the screen"); g->state = -1; }
+        return;
+    }
+    g->waitingSince = 0;
 
     RECT cap{ x - g->margin, y - g->margin, x + g->w + g->margin, y + g->h + g->margin };
     bool lighting = EaseLight(g);
@@ -832,9 +877,14 @@ static void Step(Glass* g, bool paused)
         HRESULT hr = g->swap->Present(0, 0);
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
         {
+            // The card was reset (a driver update, a TDR): a new one is made for it at once, and every glass on it
+            // is set up again there (they used to go back to the old way for good).
             Note(L"device removed", hr);
-            o->gpu->broken = true;
-            g->state = -1;
+            o->gpu->lost = true;
+            g_outputsAt = 0;
+            if (g->shown) { ShowWindow(g->hwnd, SW_HIDE); g->shown = false; }
+            FreeGlass(g);
+            g->drawnOnce = false;
             return;
         }
         g->drawnOnce = true;
@@ -933,27 +983,41 @@ static DWORD WINAPI Loop(void*)
         if (!paused && g_resumeFull.exchange(false))
             for (auto* o : g_outputs) o->full = true;
 
-        // Which screens have a glass on them: their new frame (if any).
+        // Which screens have a glass showing on them: their new frame (if any). A screen whose glasses are all
+        // hidden (the bar away over a full-screen game) isn't copied at all, and lets go of its copy: copying it
+        // at the screen's frame rate the whole game long cost the card time for nothing.
         Output* pacer = nullptr;
+        bool anyShowing = false;
         for (auto* o : g_outputs) o->changed.clear();
+        auto showing = [](Glass* g)
+        {
+            return g->state >= 0 && IsWindow(g->owner) && IsWindowVisible(g->owner) && !IsIconic(g->owner)
+                   && !g->ownerCloaked && g->opacity.load() > 0.001f;
+        };
+        for (auto* g : g_glasses)
+            if (showing(g)) { anyShowing = true; break; }
         if (!paused)
         {
             for (auto* o : g_outputs)
             {
                 bool used = false;
                 for (auto* g : g_glasses)
-                    if (g->state >= 0 && g->x != INT_MIN && g->output == o) { used = true; break; }
-                if (!used && g_glasses.size() > 0)
+                    if (g->x != INT_MIN && g->output == o && showing(g)) { used = true; break; }
+                if (!used)
                 {
                     // Not placed yet: the screen a glass's window is on.
                     for (auto* g : g_glasses)
                     {
                         RECT wr{};
-                        if (g->state >= 0 && g->x == INT_MIN && GetWindowRect(g->owner, &wr) &&
+                        if (g->x == INT_MIN && showing(g) && GetWindowRect(g->owner, &wr) &&
                             OutputAt(wr.left + g->offX + g->w / 2, wr.top + g->offY + g->h / 2) == o) { used = true; break; }
                     }
                 }
-                if (!used || !o->seen) continue;
+                if (!used || !o->seen)
+                {
+                    if (o->dup) { o->dup.Reset(); o->fresh = false; }   // a new copy (a whole first frame) when one shows again
+                    continue;
+                }
                 TakeFrame(o);
                 if (!pacer && o->dup) pacer = o;
             }
@@ -978,7 +1042,8 @@ static DWORD WINAPI Loop(void*)
             QueryPerformanceFrequency(&freq);
             if (waited && (t1.QuadPart - t0.QuadPart) * 1000 < freq.QuadPart) waited = false;   // under 1 ms: it didn't wait
         }
-        if (!waited) MsgWaitForMultipleObjects(1, &g_wake, FALSE, 16, QS_ALLINPUT);
+        // Nothing showing: only a look now and then whether one shows again (or a new glass wakes it at once).
+        if (!waited) MsgWaitForMultipleObjects(1, &g_wake, FALSE, anyShowing ? 16 : 100, QS_ALLINPUT);
     }
 }
 
@@ -1076,7 +1141,13 @@ extern "C"
     }
 
     /// Tests: everything that changed on the screen since the last call.
-    __declspec(dllexport) void wg_changed(RECT* r) { if (r) { *r = g_lastChanged; g_lastChanged = {}; } }
+    __declspec(dllexport) void wg_changed(RECT* r)
+    {
+        if (!r) return;
+        std::lock_guard<std::mutex> l(g_testLock);
+        *r = g_lastChanged;
+        g_lastChanged = {};
+    }
 
     /// The last thing that went wrong (for Wibn's log).
     __declspec(dllexport) int wg_last_error(wchar_t* buffer, int size)
@@ -1092,7 +1163,10 @@ extern "C"
     {
         if (!p || !path) return;
         auto* g = (Glass*)p;
-        g->savePath = path;
+        {
+            std::lock_guard<std::mutex> l(g_testLock);
+            g->savePath = path;
+        }
         g->saveWanted = true;
     }
 }
