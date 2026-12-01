@@ -514,7 +514,27 @@ namespace WinPlus
                 }
                 g2.Windows.Add(w);
             }
+            // The open (not pinned) apps in the order they were dragged into; new ones after them, as they open.
+            if (_openOrder.Count > 0)
+            {
+                var open = groups.Where(g => g.Pin == null).OrderBy(g => { int i = _openOrder.IndexOf(g.Key); return i < 0 ? int.MaxValue : i; }).ToList();
+                groups.RemoveAll(g => g.Pin == null);
+                groups.AddRange(open);
+            }
             return groups;
+        }
+
+        // The open apps' order, as dragged on the bar (until Wibn restarts, like Windows' own taskbar).
+        private static readonly List<string> _openOrder = new();
+
+        /// <summary>An open (not pinned) app was dragged: the open apps' buttons are in this order now.</summary>
+        public static void SetOpenOrder(IEnumerable<string> keys)
+        {
+            var now = keys.ToList();
+            // Apps on another bar (another screen) keep their place after these.
+            now.AddRange(_openOrder.Where(k => !now.Contains(k, StringComparer.OrdinalIgnoreCase)));
+            _openOrder.Clear();
+            _openOrder.AddRange(now);
         }
 
         private static bool SameId(Pin pin, Win w) =>
@@ -899,18 +919,29 @@ namespace WinPlus
 
         // ---- Icons ------------------------------------------------------------------------------
 
-        private static readonly Dictionary<string, ImageSource?> _icons = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, ImageSource> _icons = new(StringComparer.OrdinalIgnoreCase);
+        // Icons Windows didn't give (busy at startup, the app still installing…): asked again after a few seconds,
+        // not kept as "none" for good (the button stayed empty until Wibn restarted).
+        private static readonly Dictionary<string, long> _iconMissed = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The icon of a program, shortcut or Store app (cached).</summary>
         public static ImageSource? Icon(string source, IntPtr windowFallback = default)
         {
             if (string.IsNullOrEmpty(source)) return WindowIcon(windowFallback);
-            if (_icons.TryGetValue(source, out var cached)) return cached ?? WindowIcon(windowFallback);
+            if (_icons.TryGetValue(source, out var cached)) return cached;
+            if (_iconMissed.TryGetValue(source, out long at) && Environment.TickCount64 - at < 5000) return WindowIcon(windowFallback);
             ImageSource? img = null;
             try { img = ShellImage(source, 64); } catch { }
+            if (img == null)
+            {
+                if (_iconMissed.Count >= 200) _iconMissed.Clear();
+                _iconMissed[source] = Environment.TickCount64;
+                return WindowIcon(windowFallback);
+            }
+            _iconMissed.Remove(source);
             if (_icons.Count >= 200) _icons.Clear();   // a limit: icons still in use are taken again when needed
             _icons[source] = img;
-            return img ?? WindowIcon(windowFallback);
+            return img;
         }
 
         private static ImageSource? WindowIcon(IntPtr h)

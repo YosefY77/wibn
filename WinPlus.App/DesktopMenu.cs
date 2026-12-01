@@ -502,6 +502,32 @@ namespace WinPlus
             EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.OpenedEvent, new RoutedEventHandler(OnWpfMenuOpened));
         }
 
+        /// <summary>
+        /// Shows a WPF menu straight away as a glass menu at the mouse, without opening the WPF one at all:
+        /// opened, its white window shows for a moment right where the glass menu goes, and the glass can copy it
+        /// (a white menu behind the glass one). False if it can't be shown that way (then open it as usual).
+        /// </summary>
+        public static bool ShowInstead(ContextMenu cm)
+        {
+            List<Entry>? entries;
+            try { entries = Convert(cm.Items); } catch (Exception ex) { CrashLog.Write("glass menu", ex); return false; }
+            if (entries == null || entries.Count == 0) return false;
+            GetCursorPos(out var pt);
+            try
+            {
+                CloseAll();
+                new GlassMenu(entries).ShowAt(pt.X, pt.Y);
+                return true;
+            }
+            catch (Exception ex) { CrashLog.Write("glass menu", ex); return false; }
+        }
+
+        /// <summary>Opens a right-click menu: as a glass menu when it can be, else the WPF one.</summary>
+        public static void OpenMenu(ContextMenu cm)
+        {
+            if (!ShowInstead(cm)) cm.IsOpen = true;
+        }
+
         private static void OnWpfMenuOpened(object sender, RoutedEventArgs e)
         {
             if (sender is not ContextMenu cm || !ReferenceEquals(e.OriginalSource, cm)) return;
@@ -509,6 +535,8 @@ namespace WinPlus
             if (Convert(cm.Items) == null) return;
             GetCursorPos(out var pt);
             cm.Opacity = 0;   // never seen: it closes right away
+            // Its window is already on the screen: hide it now, so the glass menu's glass never copies it.
+            if (PresentationSource.FromVisual(cm) is HwndSource popup) ShowWindow(popup.Handle, 0 /* SW_HIDE */);
             // After the menu's own Opened handlers (some fill their items there), before anything is drawn.
             cm.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
             {
@@ -776,6 +804,7 @@ namespace WinPlus
 
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll")] private static extern bool GetCursorPos(out System.Drawing.Point pt);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr h, int index, IntPtr value);
     }

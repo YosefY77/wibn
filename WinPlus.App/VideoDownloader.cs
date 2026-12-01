@@ -70,6 +70,34 @@ namespace WinPlus
             set => SetInt("AudioOnly", value ? 1 : 0);
         }
 
+        /// <summary>The quality last picked in the download panel (pixels high, 0 = the best).</summary>
+        public static int LastHeight
+        {
+            get => GetInt("LastHeight", 0);
+            set => SetInt("LastHeight", value);
+        }
+
+        /// <summary>The video's kind last picked in the download panel: 0 MP4, 1 MKV, 2 WEBM.</summary>
+        public static int LastVideoFormat
+        {
+            get => Math.Clamp(GetInt("LastVideoFormat", 0), 0, 2);
+            set => SetInt("LastVideoFormat", value);
+        }
+
+        /// <summary>The sound's kind last picked in the download panel: 0 MP3, 1 M4A, 2 OPUS, 3 WAV, 4 FLAC.</summary>
+        public static int LastAudioFormat
+        {
+            get => Math.Clamp(GetInt("LastAudioFormat", 0), 0, 4);
+            set => SetInt("LastAudioFormat", value);
+        }
+
+        /// <summary>The MP3 quality last picked in the download panel (kilobits a second).</summary>
+        public static int LastMp3Kbps
+        {
+            get => GetInt("LastMp3Kbps", 320) is var k && k is 320 or 192 or 128 ? k : 320;
+            set => SetInt("LastMp3Kbps", value);
+        }
+
         /// <summary>Where finished files go (the user's Downloads folder by default).</summary>
         public static string SaveFolder
         {
@@ -193,7 +221,6 @@ namespace WinPlus
                 if (_bar != null) { _bar.Dismiss(); return; }   // the shortcut again closes it
                 _bar = new VideoBar();
                 _bar.Closed += (_, _) => _bar = null;
-                _bar.LinkEntered += url => _ = DownloadAsync(url);
                 _bar.Show();
             }
             catch (Exception ex)
@@ -252,7 +279,8 @@ namespace WinPlus
         /// <paramref name="cut"/> keeps only that part (needs FFmpeg) and <paramref name="status"/>
         /// hears how it's going (from any thread). True when the file(s) were saved.
         /// </summary>
-        public static async Task<bool> DownloadAsync(Uri uri, bool? audioOnly, Cut? cut, Action<string>? status)
+        public static async Task<bool> DownloadAsync(Uri uri, bool? audioOnly, Cut? cut, Action<string>? status,
+                                                     Choice? choice = null, Action<DownloadState>? progress = null)
         {
             string site = SiteName(uri) ?? uri.Host;
             Interlocked.Increment(ref _active);
@@ -272,7 +300,7 @@ namespace WinPlus
                     throw new UserMessage(Lang.T("القص يحتاج FFmpeg. حمّله من صفحة تحميل المقاطع."));
                 uri = await ResolveShareLinkAsync(uri, site);
                 string target = uri.ToString();
-                bool audio = audioOnly ?? AudioOnly;
+                bool audio = choice?.Audio ?? audioOnly ?? AudioOnly;
                 if (site == "Spotify")
                 {
                     // Spotify's audio is encrypted: find the same song on YouTube.
@@ -285,13 +313,13 @@ namespace WinPlus
                 Directory.CreateDirectory(temp);
                 status?.Invoke(cut != null ? Lang.T("يحمّل الجزء اللي اخترته ويقصّه…") : Lang.T("يتحمّل…"));
 
-                var (files, error) = await FetchAsync(uri, site, target, audio, temp, cut, status);
+                var (files, error) = await FetchAsync(uri, site, target, audio, temp, cut, status, choice, progress);
                 if (files.Count == 0)
                 {
                     // Maybe the site changed since the last update: update now and try once more.
                     if (await UpdateAsync(force: true))
                     {
-                        var again = await FetchAsync(uri, site, target, audio, temp, cut, status);
+                        var again = await FetchAsync(uri, site, target, audio, temp, cut, status, choice, progress);
                         files = again.files;
                         error = again.error ?? error;
                     }
@@ -333,6 +361,239 @@ namespace WinPlus
                 if (Interlocked.Decrement(ref _active) == 0) App.SetTrayText(null);
             }
             return false;
+        }
+
+        // ---- Choices and progress (the download panel) --------------------------------------------
+
+        /// <summary>
+        /// What to download: the video at most <see cref="MaxHeight"/> pixels high (0 = the best), or its sound
+        /// as MP3 (<see cref="AudioKbps"/>, 0 = the best) or as the site's own M4A.
+        /// </summary>
+        public sealed record Choice(bool Audio, int MaxHeight = 0, string AudioFormat = "mp3", int AudioKbps = 0, string VideoFormat = "mp4");
+
+        /// <summary>
+        /// How a download is going: the bytes so far (of every file it downloads, e.g. the picture then the sound),
+        /// the total known so far, its speed (bytes a second) and what it does after downloading ("merge", "convert").
+        /// Unknown numbers are below 0.
+        /// </summary>
+        public sealed record DownloadState(long Done, long Total, double Speed, string? Phase);
+
+        /// <summary>Adds up yt-dlp's progress lines, file after file.</summary>
+        private sealed class Meter
+        {
+            private readonly Action<DownloadState>? _report;
+            private long _before, _lastDone, _lastTotal;
+            private double _speed = -1;
+            public Meter(Action<DownloadState>? report) => _report = report;
+
+            private static double Num(string[] p, int i) =>
+                i < p.Length && double.TryParse(p[i].Trim(), System.Globalization.NumberStyles.Float,
+                                                System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : -1;
+
+            public void Progress(string[] parts)
+            {
+                if (_report == null) return;
+                long done = (long)Num(parts, 1);
+                double total = Num(parts, 2);
+                if (total <= 0) total = Num(parts, 3);
+                double speed = Num(parts, 4);
+                if (done < 0) return;
+                // A new file started (the sound after the picture): the last one is done.
+                if (done < _lastDone / 2 && _lastTotal > 0) _before += _lastTotal;
+                _lastDone = done;
+                if (total > 0) _lastTotal = (long)total;
+                if (speed > 0) _speed = speed;
+                _report(new DownloadState(_before + done, _lastTotal > 0 ? _before + _lastTotal : -1, _speed, null));
+            }
+
+            public void Line(string line)
+            {
+                if (_report == null) return;
+                string? phase = line.StartsWith("[Merger]") ? "merge"
+                              : line.StartsWith("[ExtractAudio]") || line.StartsWith("[VideoConvertor]") ? "convert"
+                              : null;
+                if (phase != null) _report(new DownloadState(_before + _lastDone, _lastTotal > 0 ? _before + _lastTotal : -1, -1, phase));
+            }
+        }
+
+        /// <summary>
+        /// One quality the video comes in, and about how big it is (bytes, 0 = not known) as an MP4, as the best
+        /// there is (an MKV takes any) and as a WEBM.
+        /// </summary>
+        public sealed record Quality(int Height, long Size, long SizeBest = 0, long SizeWebm = 0)
+        {
+            public long SizeFor(string format) => format switch
+            {
+                "mkv" => SizeBest > 0 ? SizeBest : Size,
+                "webm" => SizeWebm > 0 ? SizeWebm : SizeBest > 0 ? SizeBest : Size,
+                _ => Size,
+            };
+        }
+
+        /// <summary>
+        /// What the download panel shows about a link: title, picture, length, the qualities with their sizes,
+        /// the sound's size. <see cref="Known"/> is false when it couldn't be asked (a post of pictures…):
+        /// then it can still be downloaded, only without those details.
+        /// </summary>
+        public sealed record VideoDetails(Uri Link, string Site, bool Known, string Title, string? Uploader, double Duration, string? Thumbnail,
+                                          List<Quality> Qualities, long AudioSize, int MaxSingleFile, bool Many, bool AudioOnly, long OpusSize = 0);
+
+        /// <summary>Does this video need FFmpeg for that choice (joining a picture and a sound, or making an MP3)?</summary>
+        public static bool NeedsFfmpeg(VideoDetails d, Choice c)
+        {
+            if (Converter.FindFfmpeg() != null) return false;
+            if (c.Audio) return c.AudioFormat != "m4a";   // anything but the site's own sound is converted
+            if (c.VideoFormat != "mp4") return true;          // joined or put in another container
+            if (!d.Known || d.Qualities.Count == 0) return false;
+            int best = d.Qualities[0].Height;
+            int want = c.MaxHeight > 0 ? Math.Min(c.MaxHeight, best) : best;
+            return want > d.MaxSingleFile;
+        }
+
+        /// <summary>Asks the site about the link (no download), for the panel. Never throws for a link it can't ask about.</summary>
+        public static async Task<VideoDetails> GetDetailsAsync(Uri uri)
+        {
+            string site = SiteName(uri) ?? uri.Host;
+            VideoDetails Unknown(string title, bool audioOnly = false) =>
+                new(uri, site, false, title, null, 0, null, new List<Quality>(), 0, 0, false, audioOnly);
+            if (!File.Exists(ExePath)) await InstallAsync(null, CancellationToken.None);
+            await UpdateAsync(force: false);
+            if (site == "Spotify")
+            {
+                string? song = null;
+                try { song = await SpotifySongAsync(uri); } catch { }
+                return Unknown(song ?? "Spotify", audioOnly: true);
+            }
+            uri = await ResolveShareLinkAsync(uri, site);
+            string? text = await InfoJsonAsync(uri, playlist: site != "YouTube");
+            if (text == null) return Unknown(site);
+            try
+            {
+                using var doc = JsonDocument.Parse(text);
+                var root = doc.RootElement;
+                bool many = false;
+                var r = root;
+                // A post with several (an Instagram carousel, an X post): the first one tells what it is.
+                if (root.TryGetProperty("entries", out var entries) && entries.ValueKind == JsonValueKind.Array)
+                {
+                    int n = entries.GetArrayLength();
+                    if (n == 0) return Unknown(site);
+                    many = n > 1;
+                    r = entries[0];
+                }
+                static string Str(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                static double Dbl(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+                double duration = Dbl(r, "duration");
+                string id = Str(r, "id");
+                bool yt = Str(r, "extractor_key").Equals("Youtube", StringComparison.OrdinalIgnoreCase);
+                string thumb = yt && id.Length > 0 ? $"https://i.ytimg.com/vi/{id}/hqdefault.jpg" : Str(r, "thumbnail");
+                if (thumb.Length == 0) thumb = Str(root, "thumbnail");
+                string title = Str(r, "title");
+                if (many && Str(root, "title") is { Length: > 0 } postTitle) title = postTitle;
+                if (title.Length == 0) title = site;
+                string uploader = Str(r, "uploader") is { Length: > 0 } u ? u : Str(r, "channel");
+
+                long SizeOf(JsonElement f)
+                {
+                    double size = Dbl(f, "filesize");
+                    if (size <= 0) size = Dbl(f, "filesize_approx");
+                    double tbr = Dbl(f, "tbr");
+                    if (size <= 0 && duration > 0 && tbr > 0) size = tbr * 1000 / 8 * duration;
+                    return (long)size;
+                }
+
+                // The formats: the best one for each height (an MP4 first, like the download), and the sound's.
+                var best = new Dictionary<int, (long Size, double Tbr, bool Mp4, bool Single)>();
+                var top = new Dictionary<int, (long Size, double Tbr, bool Single)>();     // the best at that height, any kind (MKV)
+                var webm = new Dictionary<int, (long Size, double Tbr, bool Single)>();    // a WEBM one
+                long audioSize = 0, opusSize = 0;
+                double audioRate = -1, opusRate = -1;
+                bool audioM4a = false, anyVideo = false;
+                int maxSingle = 0;
+                if (r.TryGetProperty("formats", out var formats) && formats.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var f in formats.EnumerateArray())
+                    {
+                        string v = Str(f, "vcodec"), a = Str(f, "acodec"), ext = Str(f, "ext");
+                        if (Str(f, "protocol").Contains("mhtml")) continue;   // storyboards
+                        bool hasVideo = v.Length > 0 && v != "none";
+                        bool hasAudio = a.Length > 0 && a != "none";
+                        int h = (int)Dbl(f, "height");
+                        if (hasVideo && h > 0)
+                        {
+                            anyVideo = true;
+                            if (hasAudio) maxSingle = Math.Max(maxSingle, h);
+                            bool mp4 = ext == "mp4";
+                            double tbr = Dbl(f, "tbr");
+                            long size = SizeOf(f);
+                            if (!best.TryGetValue(h, out var had) || (mp4 && !had.Mp4) || (mp4 == had.Mp4 && tbr > had.Tbr))
+                                best[h] = (size, tbr, mp4, hasAudio);
+                            if (!top.TryGetValue(h, out var t1) || tbr > t1.Tbr) top[h] = (size, tbr, hasAudio);
+                            if (ext == "webm" && (!webm.TryGetValue(h, out var t2) || tbr > t2.Tbr)) webm[h] = (size, tbr, hasAudio);
+                        }
+                        else if (hasAudio && !hasVideo)
+                        {
+                            bool m4a = ext == "m4a";
+                            double rate = Dbl(f, "abr");
+                            if (rate <= 0) rate = Dbl(f, "tbr");
+                            if ((m4a && !audioM4a) || (m4a == audioM4a && rate > audioRate))
+                            {
+                                audioM4a = m4a;
+                                audioRate = rate;
+                                audioSize = SizeOf(f);
+                            }
+                            if (a.StartsWith("opus") && rate > opusRate) { opusRate = rate; opusSize = SizeOf(f); }
+                        }
+                    }
+                }
+                else if (Dbl(r, "height") > 0) anyVideo = true;
+
+                var all = best.Where(kv => kv.Key >= 144)
+                              .OrderByDescending(kv => kv.Key)
+                              .Select(kv =>
+                              {
+                                  // Several: the first one's size says little.
+                                  long With(long size, bool single, long sound) => size > 0 && !many ? size + (single ? 0 : sound) : 0;
+                                  long otherSound = opusSize > 0 ? opusSize : audioSize;
+                                  long mkv = top.TryGetValue(kv.Key, out var t) ? With(t.Size, t.Single, otherSound) : 0;
+                                  long web = webm.TryGetValue(kv.Key, out var w) ? With(w.Size, w.Single, otherSound) : 0;
+                                  return new Quality(kv.Key, With(kv.Value.Size, kv.Value.Single, audioSize), mkv, web);
+                              })
+                              .ToList();
+                // Clear steps only (1080 and 1088 aren't two choices worth showing).
+                var shown = new List<Quality>();
+                foreach (var q in all)
+                    if (shown.Count == 0 || shown[^1].Height - q.Height >= (q.Height <= 480 ? 60 : 100)) shown.Add(q);
+                if (shown.Count > 6) shown = shown.Take(6).ToList();
+                bool audioOnly = !anyVideo && (audioSize > 0 || site == "SoundCloud");
+                return new VideoDetails(uri, site, true, title, uploader.Length > 0 ? uploader : null, duration,
+                                        thumb.Length > 0 ? thumb : null, shown, audioSize, maxSingle, many, audioOnly, opusSize);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("video details", ex);
+                return Unknown(site);
+            }
+        }
+
+        /// <summary>yt-dlp's answer about a link (JSON), with the browser's sign-in when the site wants one; null if none.</summary>
+        private static async Task<string?> InfoJsonAsync(Uri uri, bool playlist)
+        {
+            foreach (var cookies in new string?[] { null }.Concat(Browsers()))
+            {
+                var args = new List<string> { "-J", "--no-warnings", "--encoding", "utf-8" };
+                args.AddRange(playlist ? new[] { "--yes-playlist", "-I", "1:10" } : new[] { "--no-playlist" });
+                using var jar = await AddCookiesAsync(args, cookies, "yt-dlp");
+                args.Add("--");
+                args.Add(uri.ToString());
+                var json = new StringBuilder();
+                var (_, err) = await RunToolAsync(ExePath, args, Path.GetTempPath(), line => { lock (json) json.AppendLine(line); });
+                string text;
+                lock (json) text = json.ToString().Trim();
+                if (text.StartsWith("{")) return text;
+                if (!NeedsLogin(err) || AccountChallenged(err)) break;
+            }
+            return null;
         }
 
         /// <summary>What's behind a link, for the trim window.</summary>
@@ -394,7 +655,8 @@ namespace WinPlus
         ///   * Instagram: the public embed page, as a last resort.
         /// </summary>
         private static async Task<(List<string> files, string? error)> FetchAsync(Uri uri, string site, string target, bool audio, string temp,
-                                                                                 Cut? cut, Action<string>? status)
+                                                                                 Cut? cut, Action<string>? status,
+                                                                                 Choice? choice = null, Action<DownloadState>? progress = null)
         {
             var errors = new StringBuilder();
             bool pictures = !audio && cut == null && site != "YouTube" && site != "Spotify" && site != "SoundCloud" && site != "Twitch";
@@ -410,7 +672,7 @@ namespace WinPlus
             }
 
             var order = new List<Func<string?, Task<List<string>>>>();
-            Func<string?, Task<List<string>>> video = cookies => Try(() => RunYtDlpAsync(target, audio, temp, site, cookies, cut, status));
+            Func<string?, Task<List<string>>> video = cookies => Try(() => RunYtDlpAsync(target, audio, temp, site, cookies, cut, status, choice, progress));
             Func<string?, Task<List<string>>> gallery = cookies => Try(() => RunGalleryDlAsync(target, temp, cookies));
             if (picturesFirst) { order.Add(gallery); order.Add(video); }
             else { order.Add(video); if (pictures && site != "TikTok") order.Add(gallery); }   // TikTok: tikwm below is quicker
@@ -670,7 +932,8 @@ namespace WinPlus
 
         /// <summary>Runs yt-dlp; returns the finished files (in <paramref name="temp"/>) or the error text.</summary>
         private static async Task<(List<string> files, string? error)> RunYtDlpAsync(string target, bool audio, string temp, string site, string? cookies,
-                                                                                     Cut? cut = null, Action<string>? status = null)
+                                                                                     Cut? cut = null, Action<string>? status = null,
+                                                                                     Choice? choice = null, Action<DownloadState>? progress = null)
         {
             string? ffmpeg = Converter.FindFfmpeg();
             string name = "%(title).100B [%(id)s]";
@@ -682,7 +945,8 @@ namespace WinPlus
                 "-P", temp,
                 "-o", name + ".%(ext)s",
                 "--print", "after_move:WPFILE:%(filepath)s",
-                "--progress", "--progress-template", "download:WPPROG:%(progress._percent_str)s",
+                "--progress", "--progress-template",
+                "download:WPPROG:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s",
             };
             // A YouTube link inside a playlist means that one video; elsewhere a link
             // with several (an Instagram or X post) means all of them.
@@ -701,10 +965,44 @@ namespace WinPlus
                 args.Add("--ffmpeg-location");
                 args.Add(Path.GetDirectoryName(ffmpeg)!);
             }
-            if (audio)
+            int height = choice is { Audio: false } ? choice.MaxHeight : 0;
+            string container = choice is { Audio: false } ? choice.VideoFormat : "mp4";
+            if (audio && choice is { AudioFormat: "opus" or "wav" or "flac" } && ffmpeg != null)
             {
-                if (ffmpeg != null) args.AddRange(new[] { "-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0" });
+                // Converted from the best sound there is (Opus straight from the site's when it has one).
+                string from = choice.AudioFormat == "opus" ? "ba[acodec^=opus]/ba/b" : "ba/b";
+                args.AddRange(new[] { "-f", from, "-x", "--audio-format", choice.AudioFormat, "--audio-quality", "0" });
+            }
+            else if (audio && choice is { AudioFormat: "m4a" or "opus" or "wav" or "flac" })
+            {
+                // The site's own sound, as it is (no converting: the best it has).
+                args.AddRange(new[] { "-f", "ba[ext=m4a]/ba/b" });
+                if (ffmpeg != null) args.AddRange(new[] { "-x", "--audio-format", "m4a" });
+            }
+            else if (audio)
+            {
+                string quality = choice is { AudioKbps: > 0 } ? choice.AudioKbps + "K" : "0";
+                if (ffmpeg != null) args.AddRange(new[] { "-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", quality });
                 else args.AddRange(new[] { "-f", "ba[ext=m4a]/ba/b" });
+            }
+            else if (!audio && container is "mkv" or "webm" && ffmpeg != null)
+            {
+                // MKV: the very best picture and sound, whatever their kind. WEBM: WEBM ones first (an MKV if it can't be one).
+                string h = height > 0 ? $"[height<={height}]" : "";
+                string f = container == "webm"
+                    ? $"bv*{h}[ext=webm]+ba[ext=webm]/bv*{h}+ba/b{h}/bv*+ba/b"
+                    : $"bv*{h}+ba/b{h}/bv*+ba/b";
+                args.AddRange(new[] { "-f", f, "--merge-output-format", container == "webm" ? "webm/mkv" : "mkv" });
+                if (container == "mkv") args.AddRange(new[] { "--remux-video", "mkv" });
+            }
+            else if (height > 0)
+            {
+                // At most the chosen quality (the nearest below it when that one isn't there).
+                string h = $"[height<={height}]";
+                if (ffmpeg != null)
+                    args.AddRange(new[] { "-f", $"bv*{h}[ext=mp4]+ba[ext=m4a]/bv*{h}+ba/b{h}/bv*+ba/b", "--merge-output-format", "mp4" });
+                else
+                    args.AddRange(new[] { "-f", $"b{h}[ext=mp4]/b{h}/b" });
             }
             else if (ffmpeg != null)
             {
@@ -718,11 +1016,15 @@ namespace WinPlus
             args.Add("--");
             args.Add(target);
 
+            var meter = new Meter(progress);
             var (exit, error) = await RunToolAsync(ExePath, args, temp, line =>
             {
-                if (!line.StartsWith("WPPROG:")) return;
-                App.SetTrayText(Lang.T("Wibn: يتحمّل ") + line.Substring(7).Trim());
-                status?.Invoke(Lang.T("يتحمّل ") + line.Substring(7).Trim());
+                if (!line.StartsWith("WPPROG:")) { meter.Line(line); return; }
+                string[] parts = line.Substring(7).Split('|');
+                string percent = parts[0].Trim();
+                App.SetTrayText(Lang.T("Wibn: يتحمّل ") + percent);
+                status?.Invoke(Lang.T("يتحمّل ") + percent);
+                meter.Progress(parts);
             });
 
             // This yt-dlp can't pretend to be a browser: the same without it.

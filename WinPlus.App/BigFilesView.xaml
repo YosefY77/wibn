@@ -22,6 +22,26 @@
                     <Button x:Name="CancelButton" Style="{StaticResource FlatButton}" Content="{local:Tr 'إيقاف'}" Click="OnCancel"
                             Visibility="Collapsed"/>
                 </StackPanel>
+                <!-- Search the results by name or folder -->
+                <Border CornerRadius="6" Background="#1E1F22" BorderBrush="#3F4147" BorderThickness="1" Margin="0,10,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,2,0"/>
+                        <TextBlock x:Name="SearchHint" Grid.Column="1" Text="{local:Tr 'ابحث بالاسم أو المجلد أو النوع (مثل mp4)…'}"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0" IsHitTestVisible="False"/>
+                        <TextBox x:Name="SearchBox" Grid.Column="1" Background="Transparent" BorderThickness="0"
+                                 Foreground="{StaticResource Fg}" CaretBrush="{StaticResource Fg}" Padding="6,6"
+                                 VerticalContentAlignment="Center" TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown"/>
+                        <Button x:Name="ClearSearch" Grid.Column="2" Style="{StaticResource FlatButton}" Content="&#xE711;"
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Padding="8,4" Margin="2"
+                                ToolTip="{local:Tr 'مسح البحث'}" Click="OnClearSearch" Visibility="Collapsed"/>
+                    </Grid>
+                </Border>
                 <TextBlock x:Name="ScanStatus" Foreground="{StaticResource Muted}" Margin="0,8,0,0"
                            TextTrimming="CharacterEllipsis"/>
             </StackPanel>

@@ -43,6 +43,7 @@ namespace WinPlus
         private FrameworkElement? _trayInside;                 // what's in the clock's piece (the clock, status, icons)
         private CustomTaskbar.RECT _full;                      // where it would be at full length (the widgets line up with this)
         private readonly DispatcherTimer _glassSoon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(200) };
+        private readonly DispatcherTimer _glassCheck = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(3) };
         private readonly DispatcherTimer _wallpaper = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
         private double _radius;
         private StackPanel _apps = new();
@@ -120,6 +121,8 @@ namespace WinPlus
 
             _refresh.Tick += (_, _) => RefreshApps();
             _glassSoon.Tick += (_, _) => { _glassSoon.Stop(); StartGlass(); };
+            _glassCheck.Tick += (_, _) => { try { CheckGlass(); } catch (Exception ex) { CrashLog.Write("taskbar glass check", ex); } };
+            _glassCheck.Start();
             _wallpaper.Tick += (_, _) => { foreach (var g in _glasses) g.Refresh(); };   // wallpaper slideshows
             InputLang.Changed += ShowLang;
             TrayHost.Changed += RefreshTray;
@@ -442,17 +445,19 @@ namespace WinPlus
         }
 
         /// <summary>How far the clock's own bar is pushed off its edge (top or bottom) while the taskbar slides.</summary>
-        private int ClockSlideDy(CustomTaskbar.RECT r)
+        private int ClockSlideDy(CustomTaskbar.RECT r) => ClockSlideDy(r, _clockSlide);
+
+        private int ClockSlideDy(CustomTaskbar.RECT r, double slide)
         {
-            if (_clockSlide <= 0) return 0;
+            if (slide <= 0) return 0;
             bool top = r.Top - _monitor.Top < _monitor.Bottom - r.Bottom;
-            return top ? -(int)Math.Round((r.Bottom - _monitor.Top) * _clockSlide) : (int)Math.Round((_monitor.Bottom - r.Top) * _clockSlide);
+            return top ? -(int)Math.Round((r.Bottom - _monitor.Top) * slide) : (int)Math.Round((_monitor.Bottom - r.Top) * slide);
         }
 
         // The clock's own bar slides on its own: over a full-screen app the mouse at its edge brings only it.
         private bool _clockOn = true;
         private double _clockSlide, _clockFrom, _clockTo;
-        private System.Diagnostics.Stopwatch? _clockClock;
+        private SlideTimer? _clockClock;
 
         internal bool ClockShowing => _clockWin != null && _clockWin.IsVisible && !(_clockClock != null && _clockTo >= 1);
 
@@ -481,38 +486,59 @@ namespace WinPlus
         private void ClockSlideTo(double to)
         {
             if (_clockClock != null ? _clockTo == to : _clockSlide == to) return;
+            _clockHold = to < _clockSlide && _clockSlide >= 1 ? System.Diagnostics.Stopwatch.StartNew() : null;
             _clockFrom = _clockSlide;
             _clockTo = to;
-            if (_clockClock == null)
-            {
-                _clockClock = System.Diagnostics.Stopwatch.StartNew();
-                CompositionTarget.Rendering += ClockSlideFrame;
-            }
-            else _clockClock.Restart();
+            var run = new SlideTimer();
+            _clockClock = run;
+            if (_clockHold != null) HookHold();
+            else StartClockSlide(run);
         }
 
         private void StopClockSlide()
         {
             if (_clockClock == null) return;
-            CompositionTarget.Rendering -= ClockSlideFrame;
-            _clockClock = null;
+            _clockClock = null;   // its step on the slide thread sees it and stops
+            if (_clockWin != null) GpuGlass.Slide(_clockWin.Handle, 0, 0, 0, 0, 0);
         }
 
-        private void ClockSlideFrame(object? sender, EventArgs e)
+        /// <summary>The clock's bar starts sliding (like <see cref="StartSlide"/>).</summary>
+        private void StartClockSlide(SlideTimer run)
         {
-            if (_clockClock == null) return;
-            double t = Math.Min(1, _clockClock.Elapsed.TotalMilliseconds / SlideMs);
-            _clockSlide = _clockFrom + (_clockTo - _clockFrom) * (1 - Math.Pow(1 - t, 3));
-            if (t >= 1)
-            {
-                _clockSlide = _clockTo;
-                StopClockSlide();
-                if (_clockSlide >= 1) { _clockWin?.HideIt(); _clockSlide = 0; return; }
-            }
+            var win = _clockWin;
+            var r = _clockLast;
+            bool gpu = win != null && r.Width > 0 && GpuSlides(win);
+            if (gpu)
+                GpuGlass.Slide(win!.Handle, r.Left, r.Top + ClockSlideDy(r, _clockFrom), r.Left, r.Top + ClockSlideDy(r, _clockTo), (int)SlideMs);
+            else if (win != null) GpuGlass.Slide(win.Handle, 0, 0, 0, 0, 0);
+            SlideDriver.Run(() => ClockSlideStep(run, gpu));
+        }
+
+        /// <summary>On the slide thread, once each screen frame: the clock's bar a step further.</summary>
+        private bool ClockSlideStep(SlideTimer run, bool gpu)
+        {
+            if (!ReferenceEquals(_clockClock, run)) return false;
+            double t = Math.Min(1, (gpu ? run.Elapsed : run.Step()) / SlideMs);
+            _clockSlide = t >= 1 ? _clockTo : _clockFrom + (_clockTo - _clockFrom) * (1 - Math.Pow(1 - t, 3));
+            var r = _clockLast;
+            var win = _clockWin;
+            if (!gpu && win != null && r.Width > 0)
+                SetWindowPos(win.Handle, IntPtr.Zero, r.Left, r.Top + ClockSlideDy(r), r.Width, r.Height, SlideFlags);
+            if (t < 1) return true;
+            Dispatcher.BeginInvoke(new Action(() => ClockSlideDone(run)));
+            return false;
+        }
+
+        /// <summary>The clock's bar is at the end of its slide (back on the window thread).</summary>
+        private void ClockSlideDone(SlideTimer run)
+        {
+            if (!ReferenceEquals(_clockClock, run)) return;
+            _clockClock = null;
+            if (_clockSlide >= 1) { _clockWin?.HideIt(); _clockSlide = 0; return; }
             if (_clockWin != null && _clockLast.Width > 0) _clockWin.PlaceAt(_clockLast, ClockSlideDy(_clockLast));
             // In its place again: the glass sees what's behind it now. A live glass already does (it follows the
             // clock's bar as it slides): built again, the clock's bar came back after the others.
-            if (t >= 1 && (!LiquidGlass.LiveStream || _glasses.Count == 0)) RestartGlass();
+            if (!LiquidGlass.LiveStream || _glasses.Count == 0) RestartGlass();
         }
 
         private CustomTaskbar.RECT _clockLast;   // where the clock's own bar goes (kept while it's hidden too)
@@ -637,61 +663,156 @@ namespace WinPlus
         // ---- Sliding off the screen's edge (full screen) ------------------------------------------------
 
         private double _slide, _slideFrom, _slideTo;   // 0 = in its place, 1 = fully off the screen
-        private System.Diagnostics.Stopwatch? _slideClock;
+        private SlideTimer? _slideClock;
         private const double SlideMs = 170;
+
+        private System.Diagnostics.Stopwatch? _slideHold, _clockHold;   // waiting for the glass before sliding in
+        private const int GlassWaitMs = 350;
+
+        /// <summary>The glass of this window is on the screen (or there's none to wait for).</summary>
+        private bool GlassShows(Window w)
+        {
+            if (CustomTaskbar.Look != 0 || !GlassSettings.Taskbar.On) return true;
+            bool all = true;
+            foreach (var g in _glasses)
+                if (ReferenceEquals(g.Owner, w) && !g.ShowsNow()) all = false;
+            return all;
+        }
 
         private void SlideTo(double to)
         {
             if (_slideClock != null ? _slideTo == to : _slide == to) return;
+            // Coming in from off the screen: it waits (a moment at most) for its glass, so it slides in with it.
+            _slideHold = to < _slide && _slide >= 1 ? System.Diagnostics.Stopwatch.StartNew() : null;
             _slideFrom = _slide;
             _slideTo = to;
-            if (_slideClock == null)
-            {
-                _slideClock = System.Diagnostics.Stopwatch.StartNew();
-                CompositionTarget.Rendering += SlideFrame;
-            }
-            else _slideClock.Restart();
+            var run = new SlideTimer();
+            _slideClock = run;
+            if (_slideHold != null) HookHold();
+            else StartSlide(run);
         }
 
         private void StopSlide()
         {
             if (_slideClock == null) return;
-            CompositionTarget.Rendering -= SlideFrame;
-            _slideClock = null;
+            _slideClock = null;   // its step on the slide thread sees it and stops
+            GpuGlass.Slide(_hwnd, 0, 0, 0, 0, 0);
         }
 
-        private void SlideFrame(object? sender, EventArgs e)
+        /// <summary>
+        /// The slide starts. With its glass on the graphics card, the glass's thread moves the bar (in the same
+        /// screen frame as its glass); the slide thread here then only keeps count of how far it is.
+        /// </summary>
+        private void StartSlide(SlideTimer run)
         {
-            if (_slideClock == null) return;
-            double t = Math.Min(1, _slideClock.Elapsed.TotalMilliseconds / SlideMs);
-            double ease = 1 - Math.Pow(1 - t, 3);
-            _slide = _slideFrom + (_slideTo - _slideFrom) * ease;
-            if (t >= 1)
+            bool gpu = GpuSlides(this);
+            if (gpu)
             {
-                _slide = _slideTo;
-                StopSlide();
-                if (_slide >= 1) { HideNow(); return; }
-                MoveWindow();
-                // In its place again: the glass sees what's behind it now. A live glass already does (it follows
-                // the bar as it slides): built again, it came back late.
-                if (!LiquidGlass.LiveStream || _glasses.Count == 0) RestartGlass();
-                return;
+                var (x0, y0) = SlidAt(_slideFrom);
+                var (x1, y1) = SlidAt(_slideTo);
+                GpuGlass.Slide(_hwnd, x0, y0, x1, y1, (int)SlideMs);
             }
-            MoveWindow();
+            else GpuGlass.Slide(_hwnd, 0, 0, 0, 0, 0);
+            SlideDriver.Run(() => SlideStep(run, gpu));
         }
+
+        // Waiting for the glass (on the window thread, each frame) before a slide in starts.
+        private bool _holdHooked;
+
+        private void HookHold()
+        {
+            if (_holdHooked) return;
+            _holdHooked = true;
+            CompositionTarget.Rendering += HoldFrame;
+        }
+
+        private void HoldFrame(object? sender, EventArgs e)
+        {
+            if (_slideHold != null && _slideClock is { } run
+                && (GlassShows(this) || _slideHold.ElapsedMilliseconds >= GlassWaitMs))
+            {
+                _slideHold = null;
+                run.Restart();
+                StartSlide(run);
+            }
+            if (_clockHold != null && _clockClock is { } crun
+                && (_clockWin == null || GlassShows(_clockWin) || _clockHold.ElapsedMilliseconds >= GlassWaitMs))
+            {
+                _clockHold = null;
+                crun.Restart();
+                StartClockSlide(crun);
+            }
+            if ((_slideHold == null || _slideClock == null) && (_clockHold == null || _clockClock == null))
+            {
+                _slideHold = _clockHold = null;
+                CompositionTarget.Rendering -= HoldFrame;
+                _holdHooked = false;
+            }
+        }
+
+        /// <summary>
+        /// On the slide thread, once each screen frame: the bar a step further. Not from WPF's frames: they
+        /// come about 60 times a second, so on a faster screen (144 Hz) the bar moved every 2nd or 3rd frame,
+        /// unevenly, and its glass (which follows it every frame) a frame behind now and then: it stuttered.
+        /// </summary>
+        private bool SlideStep(SlideTimer run, bool gpu)
+        {
+            if (!ReferenceEquals(_slideClock, run)) return false;
+            // Moved by the glass's thread (in real time): the same count here, so they end together.
+            double t = Math.Min(1, (gpu ? run.Elapsed : run.Step()) / SlideMs);
+            _slide = t >= 1 ? _slideTo : _slideFrom + (_slideTo - _slideFrom) * (1 - Math.Pow(1 - t, 3));
+            if (!gpu) MoveWindow(SlideFlags);
+            if (t < 1) return true;
+            Dispatcher.BeginInvoke(new Action(() => SlideDone(run)));
+            return false;
+        }
+
+        /// <summary>The bar is at the end of its slide (back on the window thread).</summary>
+        private void SlideDone(SlideTimer run)
+        {
+            if (!ReferenceEquals(_slideClock, run)) return;
+            _slideClock = null;
+            if (_slide >= 1) { HideNow(); return; }
+            MoveWindow();
+            // In its place again: the glass sees what's behind it now. A live glass already does (it follows
+            // the bar as it slides): built again, it came back late.
+            if (!LiquidGlass.LiveStream || _glasses.Count == 0) RestartGlass();
+        }
+
+        // While sliding: only moved (it's already on top; putting it on top again each frame was work for nothing).
+        private const uint SlideFlags = SWP_NOACTIVATE | 0x4 /* NOZORDER */ | 0x1 /* NOSIZE */;
 
         /// <summary>The window at its place, pushed toward the screen's edge as far as it's slid.</summary>
-        private void MoveWindow()
+        private void MoveWindow(uint flags = 0)
+        {
+            var r = _placed;
+            var (x, y) = SlidAt(_slide);
+            if (flags != 0) SetWindowPos(_hwnd, IntPtr.Zero, x, y, r.Width, r.Height, flags);
+            else SetWindowPos(_hwnd, HWND_TOPMOST, x, y, r.Width, r.Height, SWP_NOACTIVATE);
+        }
+
+        /// <summary>The window's corner (screen pixels) when it's slid this far (0 = in its place, 1 = off the screen).</summary>
+        private (int X, int Y) SlidAt(double slide)
         {
             var r = _placed;
             int dx = 0, dy = 0;
-            if (_slide > 0)
+            if (slide > 0)
             {
-                if (!_vertical) dy = _top ? -(int)Math.Round((r.Bottom - _monitor.Top) * _slide) : (int)Math.Round((_monitor.Bottom - r.Top) * _slide);
-                else if (r.Left - _monitor.Left < _monitor.Right - r.Right) dx = -(int)Math.Round((r.Right - _monitor.Left) * _slide);
-                else dx = (int)Math.Round((_monitor.Right - r.Left) * _slide);
+                if (!_vertical) dy = _top ? -(int)Math.Round((r.Bottom - _monitor.Top) * slide) : (int)Math.Round((_monitor.Bottom - r.Top) * slide);
+                else if (r.Left - _monitor.Left < _monitor.Right - r.Right) dx = -(int)Math.Round((r.Right - _monitor.Left) * slide);
+                else dx = (int)Math.Round((_monitor.Right - r.Left) * slide);
             }
-            SetWindowPos(_hwnd, HWND_TOPMOST, r.Left + dx, r.Top + dy, r.Width, r.Height, SWP_NOACTIVATE);
+            return (r.Left + dx, r.Top + dy);
+        }
+
+        /// <summary>All of this window's glass is on the graphics card: the glass's thread slides it (see <see cref="GpuGlass.Slide"/>).</summary>
+        private bool GpuSlides(Window w)
+        {
+            if (!GpuGlass.CanSlide || CustomTaskbar.Look != 0 || !GlassSettings.Taskbar.On) return false;
+            bool any = false;
+            foreach (var g in _glasses)
+                if (ReferenceEquals(g.Owner, w)) { if (!g.OnGpu) return false; any = true; }
+            return any;
         }
 
         /// <summary>Where the window goes, in screen pixels, for the chosen shape.</summary>
@@ -1210,6 +1331,10 @@ namespace WinPlus
         internal List<AppButton> PinnedButtons() =>
             _apps.Children.OfType<AppButton>().Where(b => b.Group?.Pin != null).ToList();
 
+        /// <summary>The open apps' buttons (not pinned), in order: after the pinned ones.</summary>
+        internal List<AppButton> OpenButtons() =>
+            _apps.Children.OfType<AppButton>().Where(b => b.Group != null && b.Group.Pin == null).ToList();
+
         internal void MoveButton(AppButton b, int index)
         {
             _apps.Children.Remove(b);
@@ -1547,10 +1672,10 @@ namespace WinPlus
         {
             TaskbarPreview.HideNow();
             menu.PlacementTarget = target;
-            if (atMouse) { menu.Placement = PlacementMode.MousePoint; menu.IsOpen = true; return; }   // where the right-click was
+            if (atMouse) { menu.Placement = PlacementMode.MousePoint; GlassMenu.OpenMenu(menu); return; }   // where the right-click was
             menu.Placement = _vertical ? PlacementMode.Right : _top ? PlacementMode.Bottom : PlacementMode.Top;
             if (_vertical && FlowDirection == FlowDirection.RightToLeft) menu.Placement = PlacementMode.Left;
-            menu.IsOpen = true;
+            GlassMenu.OpenMenu(menu);
         }
 
         /// <summary>"Hide when a window is under it", on or off (in the bar's and the clock's menus).</summary>
@@ -1604,7 +1729,7 @@ namespace WinPlus
             Step("app bar", RemoveAppBar);
             Step("slide", () => { StopSlide(); StopClockSlide(); });
             Step("refresh", _refresh.Stop);
-            Step("glass", StopGlass);
+            Step("glass", () => { _glassCheck.Stop(); StopGlass(); });
             Step("clock", CloseClockWindow);
             Step("events", () => { Status.Updated -= ShowStatus; InputLang.Changed -= ShowLang; TrayHost.Changed -= RefreshTray; LiquidGlass.GpuBack -= OnGpuBack; });
             Step("flyout", () => _flyout?.CloseIt());
@@ -1697,6 +1822,21 @@ namespace WinPlus
             if (_glasses.Count > 0 && CustomTaskbar.Look == 0) RestartGlass();
         }
 
+        /// <summary>
+        /// Every few seconds while it shows: its glass is still there. A glass that didn't start (the bar wasn't
+        /// on the screen yet) or stopped left it see-through or with an old picture: started again.
+        /// </summary>
+        private bool _noGlass;   // this PC can't have it: not tried again and again
+
+        private void CheckGlass()
+        {
+            if (_noGlass || CustomTaskbar.Look != 0 || !GlassSettings.Taskbar.On || _glassSoon.IsEnabled || _movingBar) return;
+            if (!Showing || _slideClock != null) return;
+            int want = GlassPieces().Count(p => p.Piece.ActualWidth >= 4);
+            if (want == 0) return;
+            if (_glasses.Count < want || _glasses.Any(g => !g.Running)) RestartGlass();
+        }
+
         private void StopGlass()
         {
             foreach (var g in _glasses) g.Dispose();
@@ -1724,12 +1864,14 @@ namespace WinPlus
                 foreach (var (window, host, piece) in GlassPieces())
                 {
                     if (piece.ActualWidth < 4) continue;
+                    // Its plain color until the new glass shows (not see-through, not the old glass's last picture).
+                    piece.Background = _cardBack;
                     Point at = piece.TranslatePoint(new Point(0, 0), host);
                     // Live: what's really behind the bar (windows, a screen-edge light, videos…). While a window shrinks
                     // or grows over it (minimize, restore…) it shows the wallpaper instead (see GlassCalm).
                     var glass = new LiquidGlass(window, host, piece, new Thickness(at.X, at.Y, 0, 0), _radius, GlassSettings.Taskbar,
                                                 tint: CustomTaskbar.GlassTint(), live: true);
-                    if (!glass.Available) return;   // stays the plain color
+                    if (!glass.Available) { _noGlass = true; return; }   // stays the plain color
                     _glasses.Add(glass);
                     if (first) glass.LightBehindChanged += light => SetInk(light);   // the apps' piece sets the icons' color
                     first = false;
@@ -1865,10 +2007,14 @@ namespace WinPlus
             bool white = CustomTaskbar.WhiteIcons;
             if (_iconFor != g.IconSource || _iconWhite != white)
             {
-                _iconFor = g.IconSource;
-                _iconWhite = white;
                 var img = TaskbarApps.Icon(g.IconSource, g.Windows.FirstOrDefault()?.Hwnd ?? IntPtr.Zero);
-                _icon.Source = white ? TaskbarApps.Whiten(img) : img;
+                if (img != null)
+                {
+                    _iconFor = g.IconSource;
+                    _iconWhite = white;
+                    _icon.Source = white ? TaskbarApps.Whiten(img) : img;
+                }
+                // None yet: the icon it had stays (never an empty button) and it's asked again on the next refresh.
             }
             _active = g.Windows.Any(w => w.Hwnd == foreground);
             _flash = !_active && g.Windows.Any(w => TaskbarBar.Flashing.Contains(w.Hwnd));
@@ -1923,22 +2069,25 @@ namespace WinPlus
 
         private void OnMove(object sender, MouseEventArgs e)
         {
-            if (_press == null || e.LeftButton != MouseButtonState.Pressed || Group?.Pin == null) return;
+            if (_press == null || e.LeftButton != MouseButtonState.Pressed || Group == null) return;
             var p = e.GetPosition(_bar);
             if (!_dragging && (p - _press.Value).Length < 6) return;
             if (!_dragging) { _dragging = true; TaskbarPreview.HideNow(); _hover.Stop(); }
-            // Which pinned slot is the mouse over?
+            // Which slot is the mouse over? A pinned app moves among the pinned ones, an open app (not pinned) among
+            // the open ones after them. Only pinned apps could be dragged before: open ones didn't move at all.
             var pinned = _bar.PinnedButtons();
+            var same = Group.Pin != null ? pinned : _bar.OpenButtons();
+            int first = Group.Pin != null ? 0 : pinned.Count;
             int index = 0;
-            foreach (var other in pinned)
+            foreach (var other in same)
             {
                 if (other == this) continue;
                 var c = other.TranslatePoint(new Point(other.ActualWidth / 2, other.ActualHeight / 2), _bar);
                 bool after = _bar.Vertical ? p.Y > c.Y : p.X > c.X;   // same (mirrored) coordinates for both
                 if (after) index++;
             }
-            int now = pinned.IndexOf(this);
-            if (index != now) _bar.MoveButton(this, index);
+            int now = same.IndexOf(this);
+            if (index != now) _bar.MoveButton(this, first + index);
         }
 
         private void OnUp(object sender, MouseButtonEventArgs e)
@@ -1953,6 +2102,7 @@ namespace WinPlus
             if (wasDrag)
             {
                 if (Group.Pin != null) TaskbarApps.MovePin(Group.Pin, _bar.PinnedButtons().IndexOf(this));
+                else TaskbarApps.SetOpenOrder(_bar.OpenButtons().Select(b => b.Group!.Key));
                 CustomTaskbar.RefreshAll();
                 return;
             }

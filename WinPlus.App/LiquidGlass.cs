@@ -107,6 +107,9 @@ namespace WinPlus
         /// <summary>Can the window be left out of a screen copy (Windows 10 2004 and later)? Without it there's no glass.</summary>
         public bool Available { get; }
 
+        /// <summary>Started and still going (on the card or drawn here).</summary>
+        public bool Running => _running;
+
         /// <param name="tint">A color for the tint instead of the dark gray, and how strong (0–1) it is.</param>
         /// <param name="live">Show what's behind as it is right now, all the time (windows, lights, videos…), not
         /// one picture. The screen is copied through the magnifier without our windows, so they still show in
@@ -681,10 +684,9 @@ namespace WinPlus
             SetWindowDisplayAffinity(_hwnd, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
             lock (LiveWindows) { LiveWindows[_hwnd] = (LiveWindows.TryGetValue(_hwnd, out int had) ? had : 0) + 1; LiveChanged(); }
             ScreenshotKeys.Start();
-            // The element lets its glass show through (barely there, so it still takes the clicks).
-            var through = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
-            if (_target is System.Windows.Controls.Border border) border.Background = through;
-            else if (_target is System.Windows.Shapes.Shape shape) shape.Fill = through;
+            // The element lets its glass show through only once the card's glass is really on the screen (see
+            // WatchGpu): see-through before that, a glass that never got a picture left the bar fully see-through.
+            SetThrough(false);
             // Fading in or out (the desktop panel), hidden: the glass too.
             _gpuOpacity = (_, _) => PushGpuOpacity();
             _gpuVisible = (_, _) => PushGpuOpacity();
@@ -717,16 +719,65 @@ namespace WinPlus
             HideEdge();
             if (_gpuHwnd == IntPtr.Zero && (_gpuHwnd = GpuGlass.Hwnd(_gpu)) != IntPtr.Zero)
                 lock (LiveWindows) { LiveWindows[_gpuHwnd] = 1; LiveChanged(); }
+            // Its glass on the screen: the element lets it show. Not (yet, or any more: waiting for a new picture
+            // after it hid): the element's own color, never nothing at all.
+            bool showing = _gpuHwnd != IntPtr.Zero && IsWindowVisible(_gpuHwnd);
+            SetThrough(showing);
+            // Its glass not showing (not yet, or hidden for a moment): the text goes with the element's own color
+            // that shows instead. It kept the glass's last say: dark text over a light window, on the dark bar,
+            // and the icons and clock seemed to vanish.
+            if (!showing) { ReportLight(PlainIsLight()); return; }
             float raw = GpuGlass.Light(_gpu);
             if (raw < 0) return;
             double light = raw * (1 - TintAlpha) + TintAlpha * TintLight;
             _lightBehind = _lightBehind ? light > 0.50 : light > 0.60;   // a gap so it doesn't flicker
-            if (!_reportedOnce || _lightReported != _lightBehind)
-            {
-                _reportedOnce = true;
-                _lightReported = _lightBehind;
-                LightBehindChanged?.Invoke(_lightBehind);
-            }
+            ReportLight(_lightBehind);
+        }
+
+        private void ReportLight(bool light)
+        {
+            if (_reportedOnce && _lightReported == light) return;
+            _reportedOnce = true;
+            _lightReported = light;
+            LightBehindChanged?.Invoke(light);
+        }
+
+        /// <summary>Is the element's own background (shown while its glass isn't) a light one?</summary>
+        private bool PlainIsLight()
+        {
+            Brush? back = _target is System.Windows.Controls.Border b ? b.Background : _target is System.Windows.Shapes.Shape s ? s.Fill : null;
+            return back is SolidColorBrush c && c.Color.A >= 0x80 && Widgets.Lightness(c.Color) > 0.6;
+        }
+
+        /// <summary>The window it's on.</summary>
+        public Window Owner => _window;
+
+        /// <summary>Drawn by the graphics card, its window on the screen (it can slide with its window: <see cref="GpuGlass.Slide"/>).</summary>
+        public bool OnGpu => _gpu != IntPtr.Zero && _gpuHwnd != IntPtr.Zero && IsWindowVisible(_gpuHwnd);
+
+        /// <summary>Its glass is on the screen now (the card's window up; drawn here: started). Looked at right
+        /// away (not at the next few-times-a-second check), and the element lets it show at once.</summary>
+        public bool ShowsNow()
+        {
+            if (_gpu == IntPtr.Zero) return _running;
+            WatchGpu();
+            return _gpu == IntPtr.Zero ? _running : _gpuHwnd != IntPtr.Zero && IsWindowVisible(_gpuHwnd);
+        }
+
+        // Barely there, so the element still takes the clicks; and its own background while the card's glass isn't showing.
+        private readonly SolidColorBrush _throughBrush = new(Color.FromArgb(1, 0, 0, 0));
+        private Brush? _plainBack;
+
+        /// <summary>The element see-through (its glass behind it shows) or with its own background again.</summary>
+        private void SetThrough(bool on)
+        {
+            Brush? now = _target is System.Windows.Controls.Border b ? b.Background : _target is System.Windows.Shapes.Shape s ? s.Fill : null;
+            bool isThrough = ReferenceEquals(now, _throughBrush);
+            if (on == isThrough) return;
+            if (on) _plainBack = now;
+            Brush? put = on ? _throughBrush : _plainBack;
+            if (_target is System.Windows.Controls.Border border) border.Background = put;
+            else if (_target is System.Windows.Shapes.Shape shape) shape.Fill = put;
         }
 
         /// <summary>The card's glass goes. True when no other live glass is on the window any more.</summary>
@@ -735,6 +786,7 @@ namespace WinPlus
             if (_gpu == IntPtr.Zero) return false;
             _gpuWatch?.Stop();
             _gpuWatch = null;
+            SetThrough(false);   // its own background back (a new glass, or the old way, takes over from there)
             if (_gpuOpacity != null)
             {
                 var desc = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, typeof(UIElement));
@@ -1512,13 +1564,19 @@ namespace WinPlus
                 }
             }
 
-            // How light is it behind (after the tint)? Every 7th pixel is plenty.
+            // How light is it behind (after the tint)? Only right behind the glass, not the margin round it (often
+            // more than the bar itself: a white window just above made the text dark on a glass that looked dark).
+            // Every 3rd pixel of every 3rd row is plenty.
             long sum = 0; int count = 0;
-            for (int i = 0; i < _src.Length; i += 7)
+            for (int y = 0; y < _h; y += 3)
             {
-                int c = _src[i];
-                sum += ((c >> 16) & 0xFF) * 3 + ((c >> 8) & 0xFF) * 6 + (c & 0xFF);
-                count++;
+                int row = (y + _margin) * _cw + _margin;
+                for (int x = 0; x < _w; x += 3)
+                {
+                    int c = _src[row + x];
+                    sum += ((c >> 16) & 0xFF) * 3 + ((c >> 8) & 0xFF) * 6 + (c & 0xFF);
+                    count++;
+                }
             }
             double light = count > 0 ? (sum / (double)count / 10 / 255) * (1 - TintAlpha) + TintAlpha * TintLight : 0;
             _lightBehind = _lightBehind ? light > 0.50 : light > 0.60;   // a gap so it doesn't flicker
@@ -1540,6 +1598,7 @@ namespace WinPlus
         private long _lightAt;
         private float[] _spotX = Array.Empty<float>(), _spotY = Array.Empty<float>();
         private float _spotSigma = 40;
+        private float _pxScale = 1;
         private double _pxScaleX = 1, _pxScaleY = 1;   // pixels per device-independent pixel
         private Brush? _savedEdge;                     // the element's own (white) edge, kept out while it has glass
         private static readonly Brush NoEdge = Brushes.Transparent;
@@ -1628,6 +1687,12 @@ namespace WinPlus
             // shows (under its lock), not into a copy first.
             int tintR = (int)(TintR * TintAlpha), tintG = (int)(TintG * TintAlpha), tintB = (int)(TintB * TintAlpha);
             int keep = (int)((1 - TintAlpha) * 256);
+            // The bend around the mouse (see Lens): only the square it reaches is looked at.
+            float lensR = MathF.Min(30 * _pxScale, MathF.Min(w, h) * 0.35f);
+            bool lensOn = on > 0.001f;
+            float lensOut = 3 * lensR;
+            int lensLeft = (int)MathF.Floor(_lightX - lensOut), lensRight = (int)MathF.Ceiling(_lightX + lensOut);
+            int lensTop = (int)MathF.Floor(_lightY - lensOut), lensBottom = (int)MathF.Ceiling(_lightY + lensOut);
             lock (_front)
             for (int y = 0; y < h; y++)
             {
@@ -1654,6 +1719,8 @@ namespace WinPlus
                 r = ((r * keep) >> 8) + tintR;
                 g = ((g * keep) >> 8) + tintG;
                 b = ((b * keep) >> 8) + tintB;
+                if (lensOn && x >= flatFrom && x < flatTo && y >= lensTop && y < lensBottom && x >= lensLeft && x < lensRight)
+                    Lens(x, y, lensR, on, ref r, ref g, ref b);
                 if (dark > 0)
                 {
                     r -= (r * dark) >> 8;
@@ -1673,6 +1740,35 @@ namespace WinPlus
                 }
             }
             return moving;
+        }
+
+        /// <summary>Around the mouse the glass bends as at its edges, but inward (it magnifies) and smoothly: strongest a little out from the
+        /// mouse and fading to nothing on both sides (no circle line, no shine, no shadow). The tint as on the rest.</summary>
+        private void Lens(int x, int y, float lensR, float on, ref int r, ref int g, ref int b)
+        {
+            float dx = x + 0.5f - _lightX, dy = y + 0.5f - _lightY;
+            float dist = MathF.Sqrt(dx * dx + dy * dy);
+            if (dist < 1e-3f || dist >= 3 * lensR) return;
+            float u = dist / lensR;
+            float amount = (float)(Bezel * _pxScale * Bend) * 0.2f * on * 2.33f * u * MathF.Exp(-u * u);
+            if (amount < 0.05f) return;
+            float nx = -dx / dist, ny = -dy / dist, px = x + 0.5f, py = y + 0.5f;
+            float aR = amount * (1 + (float)Dispersion), aB = amount * (1 - (float)Dispersion);
+            int keep = (int)((1 - TintAlpha) * 256);
+            r = ((LensAt(px + nx * aR, py + ny * aR, 16) * keep) >> 8) + (int)(TintR * TintAlpha);
+            g = ((LensAt(px + nx * amount, py + ny * amount, 8) * keep) >> 8) + (int)(TintG * TintAlpha);
+            b = ((LensAt(px + nx * aB, py + ny * aB, 0) * keep) >> 8) + (int)(TintB * TintAlpha);
+        }
+
+        /// <summary>One color of the picture at a point between pixels (glass pixels, its middle's corner at 0,0).</summary>
+        private int LensAt(float px, float py, int shift)
+        {
+            float ux = px - 0.5f + _margin, uy = py - 0.5f + _margin;
+            int sx = (int)MathF.Floor(ux), sy = (int)MathF.Floor(uy);
+            int fx = (int)((ux - sx) * 255), fy = (int)((uy - sy) * 255);
+            if (sx < 0) { sx = 0; fx = 0; } else if (sx >= _cw - 1) { sx = _cw - 2; fx = 255; }
+            if (sy < 0) { sy = 0; fy = 0; } else if (sy >= _ch - 1) { sy = _ch - 2; fy = 255; }
+            return Mix(_src, sy * _cw + sx, (ushort)((fy << 8) | fx), shift, _cw);
         }
 
         /// <summary>One color of a pixel that falls between four (mixed by how near it is to each); straight
@@ -1725,6 +1821,7 @@ namespace WinPlus
                 double u = 1 - k / (double)Steps;
                 bendAt[k] = 0.7 * bendAt[k] / bendMax + 0.3 * u * u;   // a little of the soft curve, so it reaches in
             }
+            _pxScale = (float)scale;
 
             double hx = w / 2.0, hy = h / 2.0;
             // Signed distance to the rounded rectangle (negative inside).

@@ -141,10 +141,24 @@ float4 PSFinal(V i) : SV_Target
 
     float t = saturate(d / bezel);
     float amount = bezel * bend * BendAt(t);
+    float2 off = n * amount;
+
+    // Around the mouse the glass bends as at its edges, but inward (it magnifies) and smoothly: strongest a little out from the mouse and
+    // fading to nothing on both sides, so there's no circle line, no shine and no shadow; just the bend.
+    float v = pointer.z;
+    float2 dm = p - pointer.xy;
+    float dist = length(dm);
+    float lensR = min(30 * scale, min(size.x, size.y) * 0.35);
+    if (v > 0.001 && dist > 1e-3 && dist < 3 * lensR)
+    {
+        float x = dist / lensR;
+        off -= (dm / dist) * (bezel * bend * 0.2 * v * 2.33 * x * exp(-x * x));
+    }
+
     float2 c = glassOff + p;
-    float r = At(c + n * amount * (1 + disp)).r;
-    float g = At(c + n * amount).g;
-    float b = At(c + n * amount * (1 - disp)).b;
+    float r = At(c + off * (1 + disp)).r;
+    float g = At(c + off).g;
+    float b = At(c + off * (1 - disp)).b;
     float3 col = float3(r, g, b) * (1 - tint.a) + tint.rgb * tint.a;
 
     // Light: the edges glow softly all around; with the mouse on it, brighter near the mouse, with a little
@@ -152,9 +166,7 @@ float4 PSFinal(V i) : SV_Target
     float edge = saturate(1 - d / (4 * scale));
     edge *= edge;
     float sig = clamp(min(size.x, size.y) * 0.45, 30 * scale, 220 * scale);
-    float2 dm = p - pointer.xy;
     float spot = exp(-dot(dm, dm) / (2 * sig * sig));
-    float v = pointer.z;
     float shine = rim * (edge * (0.42 + 0.6 * v * spot) + v * 0.20 * spot);
     // Thickness: a faint shadow a few pixels in, where the bent edge meets the flat middle.
     float ring = (d - 3 * scale) / (2.2 * scale);
@@ -251,6 +263,7 @@ struct Glass
     bool ownerCloaked = false;
     ULONGLONG lightAt = 0;
     bool lightPending = false;
+    UINT lightW = 1, lightH = 1;       // the part of lightCopy filled (what's right behind the glass)
     long presentedRound = -100;        // the round it last showed a new picture
     // The mouse: where Wibn says it is (any thread), and where the light is now (eased toward it, render thread).
     std::atomic<float> pointerX{ 0 }, pointerY{ 0 };
@@ -614,7 +627,7 @@ static bool SetUp(Glass* g, Gpu* gpu)
     if (!g->blurAView || !g->blurASrv || !g->blurBView || !g->blurBSrv) return false;
 
     D3D11_TEXTURE2D_DESC ld{};
-    ld.Width = 1; ld.Height = 1; ld.MipLevels = 1; ld.ArraySize = 1; ld.Format = td.Format; ld.SampleDesc = { 1, 0 };
+    ld.Width = 64; ld.Height = 64; ld.MipLevels = 1; ld.ArraySize = 1; ld.Format = td.Format; ld.SampleDesc = { 1, 0 };
     ld.Usage = D3D11_USAGE_STAGING; ld.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     dev->CreateTexture2D(&ld, nullptr, &g->lightCopy);
 
@@ -724,7 +737,21 @@ static void Draw(Glass* g)
     if (g->lightCopy && !g->lightPending && now - g->lightAt > 300)
     {
         ctx->GenerateMips(g->blurBSrv.Get());
-        ctx->CopySubresourceRegion(g->lightCopy.Get(), 0, 0, 0, 0, g->blurB.Get(), g->mips - 1, nullptr);
+        // Only what's right behind the glass, not the margin round it (that's often more than the bar itself:
+        // a white window just above a bar made it "light" and its text dark, on a glass that looked dark).
+        // From a smaller size of the picture where that part is at most 64 x 64.
+        UINT lvl = 0;
+        UINT l0 = (UINT)(g->margin / g->k), t0 = l0;
+        UINT r0 = (UINT)((g->margin + g->w) / g->k), b0 = (UINT)((g->margin + g->h) / g->k);
+        while (lvl + 1 < g->mips && (((r0 - l0) >> lvl) > 64 || ((b0 - t0) >> lvl) > 64)) lvl++;
+        UINT mw = std::max(1u, g->blurW >> lvl), mh = std::max(1u, g->blurH >> lvl);
+        D3D11_BOX box{};
+        box.left = std::min(l0 >> lvl, mw - 1); box.top = std::min(t0 >> lvl, mh - 1);
+        box.right = std::min(std::max(box.left + 1, r0 >> lvl), std::min(mw, box.left + 64));
+        box.bottom = std::min(std::max(box.top + 1, b0 >> lvl), std::min(mh, box.top + 64));
+        box.front = 0; box.back = 1;
+        g->lightW = box.right - box.left; g->lightH = box.bottom - box.top;
+        ctx->CopySubresourceRegion(g->lightCopy.Get(), 0, 0, 0, 0, g->blurB.Get(), lvl, &box);
         g->lightPending = true;
         g->lightAt = now;
     }
@@ -738,8 +765,14 @@ static void ReadLight(Glass* g)
     D3D11_MAPPED_SUBRESOURCE m{};
     HRESULT hr = g->gpu->ctx->Map(g->lightCopy.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
     if (hr == DXGI_ERROR_WAS_STILL_DRAWING || FAILED(hr)) return;
-    BYTE* p = (BYTE*)m.pData;   // B, G, R, A
-    float light = (p[2] * 3 + p[1] * 6 + p[0]) / 10.0f / 255.0f;
+    // The average of the part copied (B, G, R, A per pixel).
+    double sum = 0;
+    for (UINT y = 0; y < g->lightH; y++)
+    {
+        const BYTE* row = (const BYTE*)m.pData + (size_t)y * m.RowPitch;
+        for (UINT x = 0; x < g->lightW; x++) sum += row[x * 4 + 2] * 3 + row[x * 4 + 1] * 6 + row[x * 4];
+    }
+    float light = (float)(sum / ((double)g->lightW * g->lightH) / 10.0 / 255.0);
     g->gpu->ctx->Unmap(g->lightCopy.Get(), 0);
     g->light = light;
     g->lightPending = false;
@@ -813,6 +846,92 @@ static bool EaseLight(Glass* g)
     return g->lightOn != before || g->lightX != bx || g->lightY != by;
 }
 
+// ---- Sliding windows (a taskbar coming in from the screen's edge or going off it) ---------------------------
+//
+// Wibn used to move the bar on its own thread and this thread followed it, reading where it was after each screen
+// frame: now in the same frame, now one behind. The glass (which is what's seen of the bar) shook as it slid. So
+// while a window slides, this thread moves it, in the same round as its glass, which goes exactly where it was
+// told to (not where the window is said to be yet).
+
+struct Slide
+{
+    HWND owner;
+    int x0, y0, x1, y1;
+    double ms;
+    LARGE_INTEGER start;
+    int x, y;            // where it is this round
+};
+static std::vector<Slide> g_slides;   // (g_lock)
+static std::vector<Slide> g_slidNow;  // this round's (this thread only)
+static std::wstring g_diag;           // DIAG (temporary)
+static LARGE_INTEGER g_diagLast{};
+static int g_quickVBlanks = 0;        // the screen frame's wait came back at once, this many rounds in a row
+
+/// Every sliding window a step further (once a round, right after a screen frame).
+static void StepSlides()
+{
+    g_slidNow.clear();
+    {
+        std::lock_guard<std::mutex> l(g_lock);
+        if (g_slides.empty()) return;
+        LARGE_INTEGER t, freq;
+        QueryPerformanceCounter(&t);
+        QueryPerformanceFrequency(&freq);
+        for (size_t i = 0; i < g_slides.size();)
+        {
+            auto& s = g_slides[i];
+            double p = std::min(1.0, (t.QuadPart - s.start.QuadPart) * 1000.0 / freq.QuadPart / s.ms);
+            double e = 1 - std::pow(1 - p, 3);   // fast, then slowing down
+            s.x = (int)std::lround(s.x0 + (s.x1 - s.x0) * e);
+            s.y = (int)std::lround(s.y0 + (s.y1 - s.y0) * e);
+            g_slidNow.push_back(s);
+            if (p >= 1) g_slides.erase(g_slides.begin() + i); else i++;
+        }
+    }
+    // Moved now, waiting for Wibn's thread to take it: left for it to do when it got to it (it's busy as the bar
+    // comes up), the bar's icons moved late and unevenly over the glass, and shook. Now they wait together.
+    for (auto& s : g_slidNow)
+    {
+        LARGE_INTEGER a, b, f;
+        QueryPerformanceCounter(&a);
+        SetWindowPos(s.owner, nullptr, s.x, s.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        QueryPerformanceCounter(&b);
+        QueryPerformanceFrequency(&f);
+        // DIAG (temporary): when, where, and how long moving the window took.
+        double at = (a.QuadPart - s.start.QuadPart) * 1000.0 / f.QuadPart;
+        double gap = g_diagLast.QuadPart ? (a.QuadPart - g_diagLast.QuadPart) * 1000.0 / f.QuadPart : 0;
+        g_diagLast = a;
+        wchar_t line[160];
+        swprintf_s(line, L"%p t=%6.1f gap=%5.1f x=%d y=%d move=%5.2f\n", (void*)s.owner, at, gap, s.x, s.y, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
+        g_diag += line;
+    }
+}
+
+/// DIAG (temporary): the round's other work (screen frame, drawing) while sliding, and the log written once done.
+static void DiagRound(double takeMs, double stepMs, double waitMs, bool vblank)
+{
+    if (g_slidNow.empty())
+    {
+        if (!g_diag.empty())
+        {
+            wchar_t path[MAX_PATH];
+            DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH);
+            if (n > 0 && n < MAX_PATH - 40)
+            {
+                wcscat_s(path, L"\\WinPlus\\slide-log.txt");
+                FILE* file = nullptr;
+                if (_wfopen_s(&file, path, L"a, ccs=UTF-8") == 0 && file) { fputws(g_diag.c_str(), file); fputws(L"----\n", file); fclose(file); }
+            }
+            g_diag.clear();
+            g_diagLast.QuadPart = 0;
+        }
+        return;
+    }
+    wchar_t line[160];
+    swprintf_s(line, L"    frame=%5.2f glass=%5.2f wait=%5.2f %s\n", takeMs, stepMs, waitMs, vblank ? L"vblank" : L"timer");
+    g_diag += line;
+}
+
 /// One round for one glass: where its window is now, and a new picture if anything changed.
 static void Step(Glass* g, bool paused)
 {
@@ -836,6 +955,8 @@ static void Step(Glass* g, bool paused)
     }
     RECT wr{};
     if (!GetWindowRect(g->owner, &wr)) return;
+    for (auto& s : g_slidNow)
+        if (s.owner == g->owner) { wr.left = s.x; wr.top = s.y; break; }   // where it's being moved to this round
     int x = wr.left + g->offX, y = wr.top + g->offY;
     bool moved = x != g->x || y != g->y;
 
@@ -862,7 +983,9 @@ static void Step(Glass* g, bool paused)
     if (!o->desk || (!g->drawnOnce && !o->fresh))
     {
         if (g->waitingSince == 0) g->waitingSince = now;
-        else if (g->state == 0 && now - g->waitingSince > 8000) { Note(L"no picture of the screen"); g->state = -1; }
+        // Also when it was drawn before and came back (after hiding, a card reset): it used to wait for ever then,
+        // with the bar see-through the whole time. Sooner then, as the card did work: the screen can't be copied now.
+        else if (now - g->waitingSince > (g->state == 0 ? 8000u : 3000u)) { Note(L"no picture of the screen"); g->state = -1; }
         return;
     }
     g->waitingSince = 0;
@@ -975,6 +1098,10 @@ static DWORD WINAPI Loop(void*)
             continue;
         }
 
+        LARGE_INTEGER roundStart;
+        QueryPerformanceCounter(&roundStart);
+        StepSlides();
+
         ULONGLONG now = GetTickCount64();
         if (g_outputs.empty() || now - g_outputsAt > 3000) { LookAtOutputs(); g_outputsAt = now; }
 
@@ -1023,25 +1150,36 @@ static DWORD WINAPI Loop(void*)
             }
         }
 
+        LARGE_INTEGER freq, d0, d1, d2;
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&d1);
         for (auto* g : g_glasses)
         {
             if (g->state < 0 || !g->hwnd) continue;
             Step(g, paused);
         }
+        QueryPerformanceCounter(&d2);
 
         // Wait for the next screen frame (or a new glass), so it keeps up with the screen without spinning.
         bool waited = false;
+        double waitMs = 0;
         if (pacer && pacer->out)
         {
             // WaitForVBlank blocks the thread; messages wait a frame, that's fine. Some setups (remote desktop,
-            // a sleeping screen) answer at once: then a short wait instead, so it never spins.
-            LARGE_INTEGER t0, t1, freq;
+            // a sleeping screen) answer at once, every time: then a short wait instead, so it never spins. Once
+            // now and then is normal (the round took nearly a whole frame and the next one came right away):
+            // taken as "it didn't wait", 16 ms more were waited, two frames lost at 144 Hz, and a sliding bar
+            // stuttered.
+            LARGE_INTEGER t0, t1;
             QueryPerformanceCounter(&t0);
             waited = SUCCEEDED(pacer->out->WaitForVBlank());
             QueryPerformanceCounter(&t1);
-            QueryPerformanceFrequency(&freq);
-            if (waited && (t1.QuadPart - t0.QuadPart) * 1000 < freq.QuadPart) waited = false;   // under 1 ms: it didn't wait
+            waitMs = (t1.QuadPart - t0.QuadPart) * 1000.0 / freq.QuadPart;
+            if (waited && waitMs < 1) { if (++g_quickVBlanks >= 3) waited = false; }
+            else g_quickVBlanks = 0;
         }
+        QueryPerformanceCounter(&d0);
+        DiagRound((d1.QuadPart - roundStart.QuadPart) * 1000.0 / freq.QuadPart, (d2.QuadPart - d1.QuadPart) * 1000.0 / freq.QuadPart, waitMs, waited);
         // Nothing showing: only a look now and then whether one shows again (or a new glass wakes it at once).
         if (!waited) MsgWaitForMultipleObjects(1, &g_wake, FALSE, anyShowing ? 16 : 100, QS_ALLINPUT);
     }
@@ -1107,7 +1245,11 @@ extern "C"
 
     __declspec(dllexport) void wg_set_opacity(void* p, float opacity)
     {
-        if (p) ((Glass*)p)->opacity = opacity < 0 ? 0 : opacity > 1 ? 1 : opacity;
+        if (!p) return;
+        ((Glass*)p)->opacity = opacity < 0 ? 0 : opacity > 1 ? 1 : opacity;
+        // Also called when its window shows again: a look at once (with nothing showing it only looks every
+        // 100 ms), so the glass is there as the bar starts sliding in.
+        SetEvent(g_wake);
     }
 
     /// The mouse is on the glass at (x, y) pixels (inside), or left it: the light follows it.
@@ -1125,6 +1267,25 @@ extern "C"
     __declspec(dllexport) float wg_light(void* p) { return p ? ((Glass*)p)->light.load() : -1; }
 
     __declspec(dllexport) HWND wg_hwnd(void* p) { return p ? ((Glass*)p)->hwnd.load() : nullptr; }
+
+    /// The window owner slides from (x0, y0) to (x1, y1) (screen pixels) in ms, moved by the glass's thread with its
+    /// glass. ms <= 0: it stops sliding where it is.
+    __declspec(dllexport) void wg_slide(HWND owner, int x0, int y0, int x1, int y1, int ms)
+    {
+        if (!owner) return;
+        {
+            std::lock_guard<std::mutex> l(g_lock);
+            g_slides.erase(std::remove_if(g_slides.begin(), g_slides.end(), [&](const Slide& s) { return s.owner == owner; }), g_slides.end());
+            if (ms > 0)
+            {
+                Slide s{ owner, x0, y0, x1, y1, (double)ms };
+                QueryPerformanceCounter(&s.start);
+                s.x = x0; s.y = y0;
+                g_slides.push_back(s);
+            }
+        }
+        if (g_wake) SetEvent(g_wake);
+    }
 
     /// For ms, no new pictures (a screenshot is being taken with the glass in it).
     __declspec(dllexport) void wg_pause(int ms)

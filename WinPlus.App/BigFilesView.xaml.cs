@@ -11,6 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Interop;
 
 namespace WinPlus
@@ -60,11 +62,15 @@ namespace WinPlus
 
         private readonly ObservableCollection<BigFile> _files = new();
         private CancellationTokenSource? _scanCts;
+        private readonly ICollectionView _view;
+        private string[] _terms = Array.Empty<string>();
 
         public BigFilesView()
         {
             InitializeComponent();
             FileList.ItemsSource = _files;
+            _view = CollectionViewSource.GetDefaultView(_files);
+            _view.Filter = item => item is BigFile f && Matches(f);
 
             foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
             {
@@ -87,8 +93,63 @@ namespace WinPlus
         {
             _scanCts?.Cancel();
             _files.Clear();
-            EmptyHint.Visibility = Visibility.Visible;
+            UpdateEmptyHint();
             UpdateSelection();
+        }
+
+        // ---- Search ----------------------------------------------------------
+
+        /// <summary>Every word typed must appear somewhere in the file's full path (name, folder or extension).</summary>
+        private bool Matches(BigFile file)
+        {
+            foreach (string term in _terms)
+            {
+                if (file.Path.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) return false;
+            }
+            return true;
+        }
+
+        private void OnSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            string text = SearchBox.Text;
+            _terms = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            SearchHint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ClearSearch.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            _view.Refresh();
+            UpdateEmptyHint();
+        }
+
+        private void OnSearchKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && SearchBox.Text.Length > 0)
+            {
+                SearchBox.Clear();
+                e.Handled = true;
+            }
+        }
+
+        private void OnClearSearch(object sender, RoutedEventArgs e)
+        {
+            SearchBox.Clear();
+            SearchBox.Focus();
+        }
+
+        private void UpdateEmptyHint()
+        {
+            if (_files.Count == 0)
+            {
+                EmptyHint.Text = Lang.T("اختر القرص واضغط فحص");
+                EmptyHint.Visibility = Visibility.Visible;
+            }
+            else if (_view.IsEmpty)
+            {
+                EmptyHint.Text = Lang.T("ما فيه ملف يطابق البحث");
+                EmptyHint.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                EmptyHint.Visibility = Visibility.Collapsed;
+            }
         }
 
         // ---- Scan ------------------------------------------------------------
@@ -131,7 +192,7 @@ namespace WinPlus
             }
 
             foreach (var file in results) _files.Add(file);
-            EmptyHint.Visibility = _files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateEmptyHint();
             ScanStatus.Text = token.IsCancellationRequested
                 ? Lang.T("توقف الفحص.")
                 : Lang.F("خلص الفحص: {0:N0} ملف في {1:0} ثانية.", progress.Files, watch.Elapsed.TotalSeconds);
@@ -256,6 +317,7 @@ namespace WinPlus
             {
                 _files.Remove(file);
             }
+            UpdateEmptyHint();
             UpdateSelection();
             FilesDeleted?.Invoke();
         }

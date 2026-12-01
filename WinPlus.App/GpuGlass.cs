@@ -34,6 +34,17 @@ namespace WinPlus
         private static delegate* unmanaged<int, void> _pause;
         private static delegate* unmanaged<IntPtr, float, float, int, void> _setPointer;
         private static delegate* unmanaged<char*, int, int> _lastError;
+        private static delegate* unmanaged<IntPtr, int, int, int, int, int, void> _slide;
+
+        /// <summary>Can it slide a window with its glass (see <see cref="Slide"/>)?</summary>
+        public static bool CanSlide => _lib != IntPtr.Zero && _slide != null;
+
+        /// <summary>
+        /// The window slides from (x0, y0) to (x1, y1) (screen pixels) in ms, moved by the glass's own thread in
+        /// the same screen frame as its glass (moved from Wibn's thread, the glass was a frame behind now and then
+        /// and shook). ms 0: it stops where it is.
+        /// </summary>
+        public static void Slide(IntPtr owner, int x0, int y0, int x1, int y1, int ms) { if (CanSlide) _slide(owner, x0, y0, x1, y1, ms); }
 
         /// <summary>Can the live glass be drawn by the graphics card on this PC?</summary>
         public static bool Usable
@@ -115,6 +126,7 @@ namespace WinPlus
                 _pause = (delegate* unmanaged<int, void>)F("wg_pause");
                 _setPointer = (delegate* unmanaged<IntPtr, float, float, int, void>)F("wg_set_pointer");
                 _lastError = (delegate* unmanaged<char*, int, int>)F("wg_last_error");
+                if (NativeLibrary.TryGetExport(lib, "wg_slide", out var slide)) _slide = (delegate* unmanaged<IntPtr, int, int, int, int, int, void>)slide;
                 _lib = lib;
             }
             catch (Exception ex)

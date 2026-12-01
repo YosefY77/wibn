@@ -1060,7 +1060,7 @@ namespace WinPlus
                                                     : w.Info.Color.StartsWith("#") && !WidgetWindow.Colors.Any(c => string.Equals(c.Hex, w.Info.Color, StringComparison.OrdinalIgnoreCase));
             w.Menu.PlacementTarget = this;
             w.Menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
-            w.Menu.IsOpen = true;
+            GlassMenu.OpenMenu(w.Menu);
         }
 
         /// <summary>A click on a piece: the clock and dates open the calendar (like the taskbar's clock), the numbers Task Manager.</summary>
@@ -1353,18 +1353,27 @@ namespace WinPlus
         }
 
         /// <summary>The window at its place, pushed toward the screen's edge as far as it's slid.</summary>
-        private void MoveWindow()
+        private void MoveWindow(uint flags = 0)
+        {
+            var r = _placed;
+            var (x, y) = SlidAt(_slide);
+            if (flags != 0) SetWindowPos(_hwnd, IntPtr.Zero, x, y, r.Width, r.Height, flags);   // sliding: only moved
+            else SetWindowPos(_hwnd, new IntPtr(-1) /* TOPMOST */, x, y, r.Width, r.Height, 0x0010 /* NOACTIVATE */);
+        }
+
+        /// <summary>The window's corner (screen pixels) when it's slid this far (0 = in its place, 1 = off the screen).</summary>
+        private (int X, int Y) SlidAt(double slide)
         {
             var r = _placed;
             int dx = 0, dy = 0;
-            if (_slide > 0)
+            if (slide > 0)
             {
-                if (_edge == 0) dy = (int)Math.Round((_monitor.Bottom - r.Top) * _slide);
-                else if (_edge == 1) dy = -(int)Math.Round((r.Bottom - _monitor.Top) * _slide);
-                else if (_edge == 2) dx = -(int)Math.Round((r.Right - _monitor.Left) * _slide);
-                else dx = (int)Math.Round((_monitor.Right - r.Left) * _slide);
+                if (_edge == 0) dy = (int)Math.Round((_monitor.Bottom - r.Top) * slide);
+                else if (_edge == 1) dy = -(int)Math.Round((r.Bottom - _monitor.Top) * slide);
+                else if (_edge == 2) dx = -(int)Math.Round((r.Right - _monitor.Left) * slide);
+                else dx = (int)Math.Round((_monitor.Right - r.Left) * slide);
             }
-            SetWindowPos(_hwnd, new IntPtr(-1) /* TOPMOST */, r.Left + dx, r.Top + dy, r.Width, r.Height, 0x0010 /* NOACTIVATE */);
+            return (r.Left + dx, r.Top + dy);
         }
 
         /// <summary>Keeps the strip's room for it (an app bar), and gives back where it really goes.</summary>
@@ -1432,8 +1441,10 @@ namespace WinPlus
         private DateTime _revealUntil;
         private readonly DispatcherTimer _reveal;
         private double _slide, _slideFrom, _slideTo;   // 0 = in its place, 1 = fully off the screen
-        private System.Diagnostics.Stopwatch? _slideClock;
+        private SlideTimer? _slideClock;
         private const double SlideMs = 170;
+        private System.Diagnostics.Stopwatch? _slideHold;   // waiting for the glass before sliding in
+        private const int GlassWaitMs = 350;
 
         private void OnFullscreen(bool on)
         {
@@ -1523,36 +1534,79 @@ namespace WinPlus
             // A live glass stays on as it slides (it follows the bar); thrown away and built again, the bars along
             // the top came back without their glass for a moment.
             if (to > 0 && !LiquidGlass.LiveStream) { _glass?.Dispose(); _glass = null; }
+            // Coming in from off the screen: it waits (a moment at most) for its glass, so it slides in with it. It
+            // came in without it (the glass hides with the bar and needs a new picture first), then it showed.
+            _slideHold = to < _slide && _slide >= 1 && _glass != null ? System.Diagnostics.Stopwatch.StartNew() : null;
             if (!IsVisible) Show();
             _slideFrom = _slide;
             _slideTo = to;
-            if (_slideClock == null)
-            {
-                _slideClock = System.Diagnostics.Stopwatch.StartNew();
-                CompositionTarget.Rendering += SlideFrame;
-            }
-            else _slideClock.Restart();
+            var run = new SlideTimer();
+            _slideClock = run;
+            if (_slideHold != null) { if (!_holdHooked) { _holdHooked = true; CompositionTarget.Rendering += HoldFrame; } }
+            else StartSlide(run);
         }
 
         private void StopSlide()
         {
             if (_slideClock == null) return;
-            CompositionTarget.Rendering -= SlideFrame;
-            _slideClock = null;
+            _slideClock = null;   // its step on the slide thread sees it and stops
+            GpuGlass.Slide(_hwnd, 0, 0, 0, 0, 0);
         }
 
-        private void SlideFrame(object? sender, EventArgs e)
+        private bool _holdHooked;
+
+        /// <summary>Each frame (on the window thread) while it waits for its glass before sliding in.</summary>
+        private void HoldFrame(object? sender, EventArgs e)
         {
-            if (_slideClock == null) return;
-            double t = Math.Min(1, _slideClock.Elapsed.TotalMilliseconds / SlideMs);
-            double ease = 1 - Math.Pow(1 - t, 3);
-            _slide = _slideFrom + (_slideTo - _slideFrom) * ease;
+            if (_slideClock is { } run && _slideHold != null)
+            {
+                // ShowsNow also lets the bar keep its own color until the glass is on the screen (not see-through).
+                if (_glass != null && !_glass.ShowsNow() && _slideHold.ElapsedMilliseconds < GlassWaitMs) return;
+                run.Restart();
+                StartSlide(run);
+            }
+            _slideHold = null;
+            CompositionTarget.Rendering -= HoldFrame;
+            _holdHooked = false;
+        }
+
+        /// <summary>
+        /// The slide starts, moved once every screen frame (see <see cref="SlideDriver"/>). With its glass on the
+        /// graphics card, the glass's thread moves the bar, in the same frame as its glass; it shook otherwise.
+        /// </summary>
+        private void StartSlide(SlideTimer run)
+        {
+            bool gpu = GpuGlass.CanSlide && _glass is { OnGpu: true };
+            if (gpu)
+            {
+                var (x0, y0) = SlidAt(_slideFrom);
+                var (x1, y1) = SlidAt(_slideTo);
+                GpuGlass.Slide(_hwnd, x0, y0, x1, y1, (int)SlideMs);
+            }
+            else GpuGlass.Slide(_hwnd, 0, 0, 0, 0, 0);
+            SlideDriver.Run(() => SlideStep(run, gpu));
+        }
+
+        /// <summary>On the slide thread, once each screen frame: a step further.</summary>
+        private bool SlideStep(SlideTimer run, bool gpu)
+        {
+            if (!ReferenceEquals(_slideClock, run)) return false;
+            double t = Math.Min(1, (gpu ? run.Elapsed : run.Step()) / SlideMs);
+            _slide = t >= 1 ? _slideTo : _slideFrom + (_slideTo - _slideFrom) * (1 - Math.Pow(1 - t, 3));
+            if (!gpu) MoveWindow(0x0010 /* NOACTIVATE */ | 0x4 /* NOZORDER */ | 0x1 /* NOSIZE */);
+            if (t < 1) return true;
+            Dispatcher.BeginInvoke(new Action(() => SlideDone(run)));
+            return false;
+        }
+
+        /// <summary>At the end of its slide (back on the window thread).</summary>
+        private void SlideDone(SlideTimer run)
+        {
+            if (!ReferenceEquals(_slideClock, run)) return;
+            _slideClock = null;
+            if (_slide >= 1) { Hide(); CoverWidgets(true); return; }
             MoveWindow();
-            if (t < 1) return;
-            _slide = _slideTo;
-            StopSlide();
-            if (_slide >= 1) { Hide(); CoverWidgets(true); }
-            else if (!LiquidGlass.LiveStream || _glass == null) RestartGlass();   // in its place again: the glass sees what's behind it now
+            if (!LiquidGlass.LiveStream || _glass == null) RestartGlass();   // in its place again: the glass sees what's behind it now
         }
 
         // ---- Every second ---------------------------------------------------------------------------
@@ -1798,7 +1852,7 @@ namespace WinPlus
             menu.Items.Add(off);
             menu.PlacementTarget = this;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
-            menu.IsOpen = true;
+            GlassMenu.OpenMenu(menu);
         }
 
         /// <summary>One more bar; if no edge has room, says so.</summary>
