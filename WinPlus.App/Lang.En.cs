@@ -1534,6 +1534,8 @@ namespace WinPlus
             ["وقت الماوس على الحافة"] = "Time at the edge",
             ["كم لازم يبقى الماوس على حافة الشاشة عشان يطلع التاسك بار المخفي. أكثر = ما يطلع بالغلط"] = "How long the mouse has to stay at the screen's edge for a hidden taskbar to come up. Longer = it won't pop up by accident",
             ["على طول"] = "Instantly",
+            ["اختصار قائمة سطح المكتب"] = "Desktop panel shortcut",
+            ["يفتح قائمة ملفات سطح المكتب من أي مكان، ونفس الاختصار يسكّرها"] = "Opens the desktop files panel from anywhere; the same shortcut closes it",
             ["تحديث مهم، يتثبّت الحين ويرجع Wibn يشتغل لحاله."] = "An important update: it installs now and Wibn starts again by itself.",
             // Split taskbar
             ["الساعة في تاسك بار منفصل"] = "Clock on a separate taskbar",

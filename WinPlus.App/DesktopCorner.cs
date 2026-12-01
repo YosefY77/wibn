@@ -50,10 +50,70 @@ namespace WinPlus
             set => Write("DesktopPanelPinned", value ? 1 : 0);
         }
 
+        // ---- The shortcut: opens (or closes) the panel from anywhere ----------------------------------
+
+        private const int HotkeyId = 0xB202;
+        /// <summary>Ctrl + Alt + D until the user picks another.</summary>
+        public const uint DefaultMods = HotkeyManager.MOD_CONTROL | HotkeyManager.MOD_ALT, DefaultKey = 0x44 /* D */;
+        public static uint HotkeyMods => (uint)Read("PanelMods", (int)DefaultMods);
+        public static uint HotkeyKey => (uint)Read("PanelKey", (int)DefaultKey);
+        public static bool HasHotkey => HotkeyKey != 0;
+        public static string HotkeyText => HasHotkey ? HotkeyManager.KeyText(HotkeyMods, HotkeyKey) : "";
+        /// <summary>Did Windows refuse the shortcut (another program has it)?</summary>
+        public static bool HotkeyFailed { get; private set; }
+
+        private static System.Windows.Interop.HwndSource? _window;
+        private static bool _registered;
+
+        public static void Init(System.Windows.Interop.HwndSource window)
+        {
+            if (_window != null) return;
+            _window = window;
+            window.AddHook((IntPtr h, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+            {
+                if (msg == 0x0312 /* WM_HOTKEY */ && wParam.ToInt32() == HotkeyId)
+                {
+                    handled = true;
+                    if (_running) Toggle(_card ??= NewCard());
+                }
+                return IntPtr.Zero;
+            });
+            RegisterKey();
+        }
+
+        public static void SetHotkey(uint mods, uint vk)
+        {
+            Write("PanelMods", (int)mods);
+            Write("PanelKey", (int)vk);
+            RegisterKey();
+        }
+
+        /// <summary>Lets go of the shortcut for a moment (while a new one is being picked).</summary>
+        public static void PauseKey()
+        {
+            if (_window == null || !_registered) return;
+            UnregisterHotKey(_window.Handle, HotkeyId);
+            _registered = false;
+        }
+
+        /// <summary>The shortcut on while the corner runs (with the widgets), off otherwise.</summary>
+        public static void RegisterKey()
+        {
+            PauseKey();
+            HotkeyFailed = false;
+            if (_window == null || !_running || !HasHotkey) return;
+            _registered = RegisterHotKey(_window.Handle, HotkeyId, HotkeyMods | 0x4000 /* MOD_NOREPEAT */, HotkeyKey);
+            HotkeyFailed = !_registered;
+        }
+
+        [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
         public static void Start()
         {
             if (_running || !Enabled) return;
             _running = true;
+            RegisterKey();
             if (!_hooked)
             {
                 _hooked = true;
@@ -69,6 +129,7 @@ namespace WinPlus
         public static void Stop()
         {
             _running = false;
+            PauseKey();
             Poll.Stop();
             Reload.Stop();
             foreach (var w in Watchers) w.Dispose();

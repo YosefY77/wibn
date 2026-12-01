@@ -922,8 +922,8 @@ namespace WinPlus
                       a.Rect(74, 44, 122, 14, Blue, 6, 0x60);
                   }),
                 I("ملفات سطح المكتب من الزاوية", "Desktop files from the corner",
-                  "ودّ الماوس لطرف الشاشة اليسار فوق التاسك بار، ويطلع لسان (بس إذا ما فيه برنامج مغطي هالمكان). اضغطه وتطلع قائمة بكل ملفات سطح المكتب. كليك يمين على أي ملف: قص، نسخ، تغيير الاسم، حذف، والخصائص.",
-                  "Move the mouse to the left edge just above the taskbar and a tab comes out (only when no app window covers that spot). Click it for a panel with everything on your desktop. Right-click a file to cut, copy, rename, delete it or open its properties.",
+                  "ودّ الماوس لطرف الشاشة اليسار فوق التاسك بار، ويطلع لسان (بس إذا ما فيه برنامج مغطي هالمكان). اضغطه وتطلع قائمة بكل ملفات سطح المكتب. أو اضغط Ctrl + Alt + D من أي مكان (تغيّره من صفحة الويدجتات ← اختصار قائمة سطح المكتب)، ونفس الاختصار يسكّرها. كليك يمين على أي ملف: قص، نسخ، تغيير الاسم، حذف، والخصائص.",
+                  "Move the mouse to the left edge just above the taskbar and a tab comes out (only when no app window covers that spot). Click it for a panel with everything on your desktop. Or press Ctrl + Alt + D from anywhere (change it on the Widgets page → Desktop panel shortcut); the same shortcut closes it. Right-click a file to cut, copy, rename, delete it or open its properties.",
                   "توصل لملفات سطح المكتب بسرعة وتتعامل معها مثل المستكشف.",
                   "Reach your desktop files quickly and handle them like in Explorer.",
                   a =>

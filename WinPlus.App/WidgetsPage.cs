@@ -28,6 +28,12 @@ namespace WinPlus
             Children.Add(Row(corner, "\uE8B7", Lang.T("ملفات سطح المكتب من الزاوية"),
                 Lang.T("ودّ الماوس للزاوية اللي يسار تحت ويطلع لك مربع صغير، اضغطه وتطلع قائمة فيها كل اللي على سطح المكتب")));
 
+            // Its shortcut: the same panel from anywhere.
+            var key = new ShortcutPicker(Lang.T("يفتح قائمة ملفات سطح المكتب من أي مكان، ونفس الاختصار يسكّرها"),
+                () => DesktopCorner.HotkeyText, () => DesktopCorner.HotkeyFailed, DesktopCorner.SetHotkey,
+                DesktopCorner.PauseKey, DesktopCorner.RegisterKey);
+            Children.Add(Row(key, "", Lang.T("اختصار قائمة سطح المكتب"), key.Desc));
+
             // Wibn's right-click menu on the desktop, in the widgets' look.
             var deskMenu = new CheckBox { Style = St("Switch"), IsChecked = DesktopMenu.Enabled, VerticalAlignment = VerticalAlignment.Center };
             deskMenu.Click += (_, _) => DesktopMenu.Enabled = deskMenu.IsChecked == true;
@@ -191,7 +197,10 @@ namespace WinPlus
             _none.Visibility = _onDesktop.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private static Border Row(FrameworkElement control, string icon, string title, string desc)
+        private static Border Row(FrameworkElement control, string icon, string title, string desc) =>
+            Row(control, icon, title, new TextBlock { Style = St("RowDesc"), Text = desc });
+
+        private static Border Row(FrameworkElement control, string icon, string title, TextBlock desc)
         {
             var dock = new DockPanel();
             DockPanel.SetDock(control, Dock.Right);
@@ -201,7 +210,7 @@ namespace WinPlus
             dock.Children.Add(glyph);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             text.Children.Add(new TextBlock { Style = St("RowTitle"), Text = title });
-            text.Children.Add(new TextBlock { Style = St("RowDesc"), Text = desc });
+            text.Children.Add(desc);
             dock.Children.Add(text);
             return new Border { Style = St("Row"), Margin = new Thickness(0, 0, 0, 6), Child = dock };
         }

@@ -377,6 +377,7 @@ namespace WinPlus
             VideoDownloader.Init(_messageWindow);  // its shortcut (Ctrl+H), see ApplyFeatures
             ScreenCapture.Init(_messageWindow);    // the screen capture shortcuts
             Wallpapers.Init(_messageWindow);       // the wallpapers' shortcut
+            DesktopCorner.Init(_messageWindow);    // the desktop panel's shortcut (Ctrl+Alt+D)
         }
 
         /// <summary>Opens Wibn on a page (by its side-menu key, e.g. "glass").</summary>

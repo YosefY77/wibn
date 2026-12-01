@@ -514,27 +514,25 @@ namespace WinPlus
                 }
                 g2.Windows.Add(w);
             }
-            // The open (not pinned) apps in the order they were dragged into; new ones after them, as they open.
-            if (_openOrder.Count > 0)
-            {
-                var open = groups.Where(g => g.Pin == null).OrderBy(g => { int i = _openOrder.IndexOf(g.Key); return i < 0 ? int.MaxValue : i; }).ToList();
-                groups.RemoveAll(g => g.Pin == null);
-                groups.AddRange(open);
-            }
+            // In the order they were dragged into (pinned and open apps mixed, as on Windows' taskbar); ones that
+            // weren't there then (just opened, just pinned) after them. (OrderBy keeps the rest in their order.)
+            if (_order.Count > 0)
+                groups = groups.OrderBy(g => { int i = _order.FindIndex(k => string.Equals(k, g.Key, StringComparison.OrdinalIgnoreCase)); return i < 0 ? int.MaxValue : i; }).ToList();
             return groups;
         }
 
-        // The open apps' order, as dragged on the bar (until Wibn restarts, like Windows' own taskbar).
-        private static readonly List<string> _openOrder = new();
+        // The buttons' order as dragged on the bar, pinned and open apps together (until Wibn restarts, like
+        // Windows' own taskbar; the pins' own order is saved too, see MovePin).
+        private static readonly List<string> _order = new();
 
-        /// <summary>An open (not pinned) app was dragged: the open apps' buttons are in this order now.</summary>
-        public static void SetOpenOrder(IEnumerable<string> keys)
+        /// <summary>An app was dragged: the bar's buttons are in this order now.</summary>
+        public static void SetOrder(IEnumerable<string> keys)
         {
             var now = keys.ToList();
             // Apps on another bar (another screen) keep their place after these.
-            now.AddRange(_openOrder.Where(k => !now.Contains(k, StringComparer.OrdinalIgnoreCase)));
-            _openOrder.Clear();
-            _openOrder.AddRange(now);
+            now.AddRange(_order.Where(k => !now.Contains(k, StringComparer.OrdinalIgnoreCase)));
+            _order.Clear();
+            _order.AddRange(now);
         }
 
         private static bool SameId(Pin pin, Win w) =>

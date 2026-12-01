@@ -1,5 +1,3 @@
-﻿# What's new, one line per change (English). Lines starting with # are skipped.
-- Improved: a hidden taskbar now comes up after half a second at the screen's edge instead of a second, and you can change the time on the Taskbar page → Time at the edge
-- Fix: Wibn no longer writes a log file that grew every time the taskbar slid in or out; the old file is deleted by itself
-- Fix: the taskbar's help text shows in formal Arabic again
-- New: urgent important updates install by themselves as soon as they're out, then Wibn starts again on its own
+# What's new, one line per change (English). Lines starting with # are skipped.
+- Fix: dragging apps to reorder them on the taskbar no longer gets stuck when the mouse moves fast, and no longer stops at a point: pinned and open apps can be mixed in any order
+- New: a shortcut that opens the desktop files panel from anywhere (Ctrl + Alt + D); change it on the Widgets page

@@ -1331,14 +1331,39 @@ namespace WinPlus
         internal List<AppButton> PinnedButtons() =>
             _apps.Children.OfType<AppButton>().Where(b => b.Group?.Pin != null).ToList();
 
-        /// <summary>The open apps' buttons (not pinned), in order: after the pinned ones.</summary>
-        internal List<AppButton> OpenButtons() =>
-            _apps.Children.OfType<AppButton>().Where(b => b.Group != null && b.Group.Pin == null).ToList();
+        /// <summary>All the apps' buttons (pinned and open), in order.</summary>
+        internal List<AppButton> AppButtons() => _apps.Children.OfType<AppButton>().ToList();
 
+        /// <summary>
+        /// The dragged button to this place. It never leaves the bar itself (the ones between move to its other side):
+        /// taken out and put back, it lost the mouse, and stopped following it (it stuck) when the mouse got off it.
+        /// </summary>
         internal void MoveButton(AppButton b, int index)
         {
-            _apps.Children.Remove(b);
-            _apps.Children.Insert(Math.Clamp(index, 0, _apps.Children.Count), b);
+            var kids = _apps.Children;
+            int from = kids.IndexOf(b);
+            index = Math.Clamp(index, 0, kids.Count - 1);
+            if (from < 0 || index == from) return;
+            if (index > from)
+            {
+                // Right (or down): the ones after it, up to its new place, go before it.
+                for (int i = 0; i < index - from; i++)
+                {
+                    var next = kids[from + i + 1];   // (it's at from + i now)
+                    kids.RemoveAt(from + i + 1);
+                    kids.Insert(from + i, next);
+                }
+            }
+            else
+            {
+                // Left (or up): the ones before it, from its new place, go after it.
+                for (int i = 0; i < from - index; i++)
+                {
+                    var prev = kids[index];
+                    kids.RemoveAt(index);
+                    kids.Insert(from, prev);
+                }
+            }
         }
 
         internal void Changed() { _signature = ""; RefreshApps(); }
@@ -2073,11 +2098,10 @@ namespace WinPlus
             var p = e.GetPosition(_bar);
             if (!_dragging && (p - _press.Value).Length < 6) return;
             if (!_dragging) { _dragging = true; TaskbarPreview.HideNow(); _hover.Stop(); }
-            // Which slot is the mouse over? A pinned app moves among the pinned ones, an open app (not pinned) among
-            // the open ones after them. Only pinned apps could be dragged before: open ones didn't move at all.
-            var pinned = _bar.PinnedButtons();
-            var same = Group.Pin != null ? pinned : _bar.OpenButtons();
-            int first = Group.Pin != null ? 0 : pinned.Count;
+            if (!IsMouseCaptured) CaptureMouse();   // keeps following the mouse even off the button
+            // Which slot is the mouse over? Anywhere among all the apps, pinned and open (as on Windows' taskbar):
+            // kept apart, a pinned app stopped at the last pinned one and an open one at the first open one.
+            var same = _bar.AppButtons();
             int index = 0;
             foreach (var other in same)
             {
@@ -2087,7 +2111,7 @@ namespace WinPlus
                 if (after) index++;
             }
             int now = same.IndexOf(this);
-            if (index != now) _bar.MoveButton(this, first + index);
+            if (index != now) _bar.MoveButton(this, index);   // (the apps' row holds only the app buttons)
         }
 
         private void OnUp(object sender, MouseButtonEventArgs e)
@@ -2102,7 +2126,7 @@ namespace WinPlus
             if (wasDrag)
             {
                 if (Group.Pin != null) TaskbarApps.MovePin(Group.Pin, _bar.PinnedButtons().IndexOf(this));
-                else TaskbarApps.SetOpenOrder(_bar.OpenButtons().Select(b => b.Group!.Key));
+                TaskbarApps.SetOrder(_bar.AppButtons().Where(b => b.Group != null).Select(b => b.Group!.Key));
                 CustomTaskbar.RefreshAll();
                 return;
             }
