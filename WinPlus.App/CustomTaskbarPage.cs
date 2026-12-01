@@ -110,6 +110,25 @@ namespace WinPlus
             hiding.Children.Add(Toggle("", Lang.T("يختفي لما تكون نافذة تحته"), Lang.T("الشريط اللي فوق النافذة بس ينسحب عشان تبان. الصق الماوس على الحافة فوقه ويطلع"), CustomTaskbar.HideOverWindow, v => CustomTaskbar.HideOverWindow = v));
             hiding.Children.Add(Toggle("", Lang.T("بالألعاب يطلع بزر ويندوز بس"), Lang.T("وأنت تلعب، الماوس تحت ما يطلّع التاسك بار. يطلع بس لما تضغط زر الويندوز"), CustomTaskbar.GamesKeyOnly, v => CustomTaskbar.GamesKeyOnly = v));
             _options.Children.Add(hiding);
+            // How long the mouse stays at the edge before a hidden bar comes.
+            var hold = new Slider
+            {
+                Minimum = 0, Maximum = 2000, Value = CustomTaskbar.EdgeHoldMs, Width = 240, VerticalAlignment = VerticalAlignment.Center,
+                IsMoveToPointEnabled = true, SmallChange = 50, LargeChange = 250, TickFrequency = 50, IsSnapToTickEnabled = true,
+            };
+            string HoldText(int ms) => ms == 0 ? Lang.T("على طول") : Lang.F("{0} ث", (ms / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            var holdText = new TextBlock { Text = HoldText(CustomTaskbar.EdgeHoldMs), Style = Res<Style>("RowDesc"), MinWidth = 54, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            hold.ValueChanged += (_, _) =>
+            {
+                int v = (int)hold.Value;
+                holdText.Text = HoldText(v);
+                if (!_loading) CustomTaskbar.EdgeHoldMs = v;
+            };
+            var holdBox = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = Lang.Flow };
+            holdBox.Children.Add(hold);
+            holdBox.Children.Add(holdText);
+            _options.Children.Add(Row(holdBox, "", Lang.T("وقت الماوس على الحافة"),
+                Lang.T("كم لازم يبقى الماوس على حافة الشاشة عشان يطلع التاسك بار المخفي. أكثر = ما يطلع بالغلط")));
 
             // The Start button's icon and color
             _options.Children.Add(StartSection(Soon));

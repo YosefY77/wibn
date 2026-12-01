@@ -863,8 +863,6 @@ struct Slide
 };
 static std::vector<Slide> g_slides;   // (g_lock)
 static std::vector<Slide> g_slidNow;  // this round's (this thread only)
-static std::wstring g_diag;           // DIAG (temporary)
-static LARGE_INTEGER g_diagLast{};
 static int g_quickVBlanks = 0;        // the screen frame's wait came back at once, this many rounds in a row
 
 /// Every sliding window a step further (once a round, right after a screen frame).
@@ -891,45 +889,7 @@ static void StepSlides()
     // Moved now, waiting for Wibn's thread to take it: left for it to do when it got to it (it's busy as the bar
     // comes up), the bar's icons moved late and unevenly over the glass, and shook. Now they wait together.
     for (auto& s : g_slidNow)
-    {
-        LARGE_INTEGER a, b, f;
-        QueryPerformanceCounter(&a);
         SetWindowPos(s.owner, nullptr, s.x, s.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        QueryPerformanceCounter(&b);
-        QueryPerformanceFrequency(&f);
-        // DIAG (temporary): when, where, and how long moving the window took.
-        double at = (a.QuadPart - s.start.QuadPart) * 1000.0 / f.QuadPart;
-        double gap = g_diagLast.QuadPart ? (a.QuadPart - g_diagLast.QuadPart) * 1000.0 / f.QuadPart : 0;
-        g_diagLast = a;
-        wchar_t line[160];
-        swprintf_s(line, L"%p t=%6.1f gap=%5.1f x=%d y=%d move=%5.2f\n", (void*)s.owner, at, gap, s.x, s.y, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
-        g_diag += line;
-    }
-}
-
-/// DIAG (temporary): the round's other work (screen frame, drawing) while sliding, and the log written once done.
-static void DiagRound(double takeMs, double stepMs, double waitMs, bool vblank)
-{
-    if (g_slidNow.empty())
-    {
-        if (!g_diag.empty())
-        {
-            wchar_t path[MAX_PATH];
-            DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH);
-            if (n > 0 && n < MAX_PATH - 40)
-            {
-                wcscat_s(path, L"\\WinPlus\\slide-log.txt");
-                FILE* file = nullptr;
-                if (_wfopen_s(&file, path, L"a, ccs=UTF-8") == 0 && file) { fputws(g_diag.c_str(), file); fputws(L"----\n", file); fclose(file); }
-            }
-            g_diag.clear();
-            g_diagLast.QuadPart = 0;
-        }
-        return;
-    }
-    wchar_t line[160];
-    swprintf_s(line, L"    frame=%5.2f glass=%5.2f wait=%5.2f %s\n", takeMs, stepMs, waitMs, vblank ? L"vblank" : L"timer");
-    g_diag += line;
 }
 
 /// One round for one glass: where its window is now, and a new picture if anything changed.
@@ -1098,8 +1058,6 @@ static DWORD WINAPI Loop(void*)
             continue;
         }
 
-        LARGE_INTEGER roundStart;
-        QueryPerformanceCounter(&roundStart);
         StepSlides();
 
         ULONGLONG now = GetTickCount64();
@@ -1150,19 +1108,14 @@ static DWORD WINAPI Loop(void*)
             }
         }
 
-        LARGE_INTEGER freq, d0, d1, d2;
-        QueryPerformanceFrequency(&freq);
-        QueryPerformanceCounter(&d1);
         for (auto* g : g_glasses)
         {
             if (g->state < 0 || !g->hwnd) continue;
             Step(g, paused);
         }
-        QueryPerformanceCounter(&d2);
 
         // Wait for the next screen frame (or a new glass), so it keeps up with the screen without spinning.
         bool waited = false;
-        double waitMs = 0;
         if (pacer && pacer->out)
         {
             // WaitForVBlank blocks the thread; messages wait a frame, that's fine. Some setups (remote desktop,
@@ -1170,16 +1123,15 @@ static DWORD WINAPI Loop(void*)
             // now and then is normal (the round took nearly a whole frame and the next one came right away):
             // taken as "it didn't wait", 16 ms more were waited, two frames lost at 144 Hz, and a sliding bar
             // stuttered.
-            LARGE_INTEGER t0, t1;
+            LARGE_INTEGER t0, t1, freq;
             QueryPerformanceCounter(&t0);
             waited = SUCCEEDED(pacer->out->WaitForVBlank());
             QueryPerformanceCounter(&t1);
-            waitMs = (t1.QuadPart - t0.QuadPart) * 1000.0 / freq.QuadPart;
+            QueryPerformanceFrequency(&freq);
+            double waitMs = (t1.QuadPart - t0.QuadPart) * 1000.0 / freq.QuadPart;
             if (waited && waitMs < 1) { if (++g_quickVBlanks >= 3) waited = false; }
             else g_quickVBlanks = 0;
         }
-        QueryPerformanceCounter(&d0);
-        DiagRound((d1.QuadPart - roundStart.QuadPart) * 1000.0 / freq.QuadPart, (d2.QuadPart - d1.QuadPart) * 1000.0 / freq.QuadPart, waitMs, waited);
         // Nothing showing: only a look now and then whether one shows again (or a new glass wakes it at once).
         if (!waited) MsgWaitForMultipleObjects(1, &g_wake, FALSE, anyShowing ? 16 : 100, QS_ALLINPUT);
     }

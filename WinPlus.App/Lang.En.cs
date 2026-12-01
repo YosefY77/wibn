@@ -1531,6 +1531,10 @@ namespace WinPlus
             ["رجّع الافتراضي"] = "Restore defaults",
             ["بدون"] = "None",
             ["{0} ث"] = "{0} s",
+            ["وقت الماوس على الحافة"] = "Time at the edge",
+            ["كم لازم يبقى الماوس على حافة الشاشة عشان يطلع التاسك بار المخفي. أكثر = ما يطلع بالغلط"] = "How long the mouse has to stay at the screen's edge for a hidden taskbar to come up. Longer = it won't pop up by accident",
+            ["على طول"] = "Instantly",
+            ["تحديث مهم، يتثبّت الحين ويرجع Wibn يشتغل لحاله."] = "An important update: it installs now and Wibn starts again by itself.",
             // Split taskbar
             ["الساعة في تاسك بار منفصل"] = "Clock on a separate taskbar",
             ["البرامج في تاسك بار، والساعة واللي حولها في تاسك بار ثاني لحاله"] = "Apps on one taskbar, and the clock with what's around it on a second one of its own",

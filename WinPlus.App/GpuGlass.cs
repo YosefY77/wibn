@@ -107,6 +107,8 @@ namespace WinPlus
         private static void Load()
         {
             _tried = true;
+            // Version 3.4 wrote a timing log on every slide of the taskbar (left in by mistake): it goes.
+            try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinPlus", "slide-log.txt")); } catch { }
             try
             {
                 // A way to turn it off by hand, should a graphics driver misbehave with it.

@@ -807,6 +807,15 @@ namespace WinPlus
                 c.X >= monitor.Right - 1);
             var now = DateTime.Now;
             bool shown = _revealUntil.TryGetValue(tray, out var until) && until > now;
+            // Hidden, it comes only once the mouse has stayed at the edge a second: going up to a tab or down to a
+            // game's bar brought it up all the time, in the way.
+            var key = (ReferenceEquals(_revealUntil, _clockRevealUntil), tray);
+            if (!atEdge) _edgeSince.Remove(key);
+            else if (!shown)
+            {
+                if (!_edgeSince.TryGetValue(key, out var since)) _edgeSince[key] = since = now;
+                if ((now - since).TotalMilliseconds < EdgeHoldMs) return false;
+            }
             if (atEdge || (shown && (strip.Contains(c) || OverWibn(c, monitor))))
             {
                 _revealUntil[tray] = now.AddMilliseconds(250);
@@ -814,6 +823,16 @@ namespace WinPlus
             }
             return shown;
         }
+
+        /// <summary>How long the mouse stays at the edge before a hidden bar comes (ms; 0 = at once). Half a second by default.</summary>
+        public static int EdgeHoldMs
+        {
+            get => Math.Clamp(_edgeHold ??= Get("EdgeHoldMs", DefaultEdgeHoldMs), 0, 2000);
+            set { _edgeHold = Math.Clamp(value, 0, 2000); Set("EdgeHoldMs", _edgeHold.Value); }
+        }
+        public const int DefaultEdgeHoldMs = 500;
+        private static int? _edgeHold;   // (read 25 times a second over a full-screen app: not from the registry each time)
+        private static readonly Dictionary<(bool Clock, IntPtr Tray), DateTime> _edgeSince = new();
 
         /// <summary>The mouse is on one of Wibn's windows (the bar, its previews, menus, the arrow's panel).</summary>
         private static bool OverWibn(POINT c, RECT monitor)

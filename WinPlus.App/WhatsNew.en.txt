@@ -1,10 +1,5 @@
 ﻿# What's new, one line per change (English). Lines starting with # are skipped.
-- New: a search box in Biggest files that searches by name, folder or type, so you quickly find the file you want to delete
-- Fix: the taskbar no longer sometimes turns fully see-through and loses its glass; it keeps its color until the glass shows, and the glass comes back by itself if it stops
-- Fix: the extra taskbar's right-click menu no longer has a white menu behind it
-- New: the video download window (Ctrl+H) shows the video's picture, name and length after you paste a link; pick video or audio the format (MP4, MKV, WEBM, MP3, M4A, OPUS, WAV, FLAC) and the quality with each one's size, and a bar shows how much is done, the time left and the speed (still there if you close the window and open it again), all on live glass that shows what is behind it as it changes
-- New: hovering the mouse over any glass softly magnifies the glass around it, like a lens
-- Fix: the text and icons on the taskbars no longer suddenly turn black on the dark bar, as if they had vanished
-- Fix: with a window maximized, a taskbar that shows when you move the mouse to it now slides in with its glass from the start, not its plain color (on every taskbar)
-- Fix: the taskbars (the extra ones too) now slide in and out much more smoothly on fast screens (144 Hz and up), without stutter or shaking icons
-- Fix: open apps that aren't pinned can now be dragged to reorder them on the taskbar; they didn't move before
+- Improved: a hidden taskbar now comes up after half a second at the screen's edge instead of a second, and you can change the time on the Taskbar page → Time at the edge
+- Fix: Wibn no longer writes a log file that grew every time the taskbar slid in or out; the old file is deleted by itself
+- Fix: the taskbar's help text shows in formal Arabic again
+- New: urgent important updates install by themselves as soon as they're out, then Wibn starts again on its own

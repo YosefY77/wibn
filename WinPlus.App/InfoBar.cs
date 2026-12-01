@@ -1439,6 +1439,7 @@ namespace WinPlus
 
         private bool _fullscreen;
         private DateTime _revealUntil;
+        private DateTime? _edgeSince;   // since when the mouse is at the edge (it comes after a second there)
         private readonly DispatcherTimer _reveal;
         private double _slide, _slideFrom, _slideTo;   // 0 = in its place, 1 = fully off the screen
         private SlideTimer? _slideClock;
@@ -1512,6 +1513,13 @@ namespace WinPlus
             };
             bool onIt = c.X >= p.Left && c.X < p.Right && c.Y >= p.Top && c.Y < p.Bottom;
             var now = DateTime.Now;
+            // Hidden, it comes only once the mouse has stayed at the edge a second (see CustomTaskbar.EdgeHoldMs).
+            if (!atEdge) _edgeSince = null;
+            else if (now >= _revealUntil)
+            {
+                _edgeSince ??= now;
+                if ((now - _edgeSince.Value).TotalMilliseconds < CustomTaskbar.EdgeHoldMs) atEdge = false;
+            }
             if (atEdge || (_slideTo == 0 && onIt)) _revealUntil = now.AddMilliseconds(250);
             SlideTo(now < _revealUntil ? 0 : 1);
         }

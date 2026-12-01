@@ -21,7 +21,9 @@ namespace WinPlus
         public const string Repo = "YosefY77/wibn";
         private const string OurKey = @"Software\WinPlus\TaskbarScroll";
 
-        public sealed record Release(Version Version, string Tag, string Notes, string InstallerUrl);
+        /// <param name="Forced">An urgent fix (published with release.ps1 -Force, its notes say "[force]"): installed by
+        /// itself right away, without asking, and it can't be ignored.</param>
+        public sealed record Release(Version Version, string Tag, string Notes, string InstallerUrl, bool Forced = false);
 
         public static Version Current =>
             Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
@@ -46,14 +48,15 @@ namespace WinPlus
                 version = new Version(version.Major, version.Minor, Math.Max(0, version.Build));
                 var current = new Version(Current.Major, Current.Minor, Math.Max(0, Current.Build));
                 if (version <= current) return null;
-                if (!includeIgnored && IgnoredVersion == tag) return null;
+                string notes = root.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
+                bool forced = notes.Contains("[force]", StringComparison.OrdinalIgnoreCase);
+                if (!includeIgnored && !forced && IgnoredVersion == tag) return null;
 
                 string? url = root.GetProperty("assets").EnumerateArray()
                     .Select(a => (name: a.GetProperty("name").GetString() ?? "", url: a.GetProperty("browser_download_url").GetString() ?? ""))
                     .FirstOrDefault(a => a.name.EndsWith("Setup.exe", StringComparison.OrdinalIgnoreCase)).url;
                 if (string.IsNullOrEmpty(url)) return null;
-                string notes = root.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
-                return new Release(version, tag, notes, url);
+                return new Release(version, tag, notes, url, forced);
             }
             catch (Exception ex)
             {

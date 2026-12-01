@@ -212,6 +212,8 @@ namespace WinPlus
                 var release = await UpdateChecker.CheckAsync();
                 if (release == null) return;
                 _window?.ShowUpdate(release);
+                // (Still here: it couldn't be downloaded now. Tried again in half an hour, not in 12 hours.)
+                if (release.Forced) { await InstallForcedAsync(release); updateTimer.Interval = TimeSpan.FromMinutes(30); return; }
                 _tray?.ShowBalloonTip(8000, Lang.T("Wibn: نسخة جديدة ") + release.Tag,
                     Lang.T("افتح Wibn عشان تحدّث أو تتجاهلها."), Forms.ToolTipIcon.Info);
             };
@@ -264,6 +266,32 @@ namespace WinPlus
 
         /// <summary>The installer of a new version was started: get out of its way.</summary>
         public void ExitForUpdate() => ExitApp();
+
+        private bool _forcedInstalling;
+
+        /// <summary>
+        /// An urgent fix (see UpdateChecker.Release.Forced): downloaded and installed right away without asking; the
+        /// installer starts Wibn again. If it can't be downloaded now, the update bar stays (without "ignore") and the
+        /// next check tries again.
+        /// </summary>
+        private async Task InstallForcedAsync(UpdateChecker.Release release)
+        {
+            if (_forcedInstalling) return;
+            _forcedInstalling = true;
+            CrashLog.Note("forced update to " + release.Tag);
+            _tray?.ShowBalloonTip(6000, Lang.T("Wibn: نسخة جديدة ") + release.Tag,
+                Lang.T("تحديث مهم، يتثبّت الحين ويرجع Wibn يشتغل لحاله."), Forms.ToolTipIcon.Info);
+            try
+            {
+                await UpdateChecker.InstallAsync(release, null, default);
+                ExitForUpdate();
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("forced update", ex);
+                _forcedInstalling = false;
+            }
+        }
 
         /// <summary>Loads the DLL into explorer (or refreshes it if already there).</summary>
         public async Task ConnectAsync()

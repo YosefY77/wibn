@@ -180,6 +180,7 @@ namespace WinPlus
             UpdateTitle.Text = Lang.F("نسخة جديدة: {0}", release.Tag);
             UpdateSub.Text = Lang.F("عندك {0}", UpdateChecker.CurrentText);
             UpdateText.Text = Lang.F("فيه نسخة جديدة: {0}", release.Tag);
+            IgnoreUpdateButton.Visibility = release.Forced ? Visibility.Collapsed : Visibility.Visible;   // an urgent fix can't be ignored
             UpdateBar.Visibility = Visibility.Visible;
         }
 
