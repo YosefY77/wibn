@@ -424,6 +424,34 @@ namespace WinPlus
             foreach (int id in _bars.Keys.ToList()) StopBar(id);
         }
 
+        /// <summary>The PC was left alone on the desktop (or is used again): the bars slide away (or come back).</summary>
+        internal static void IdleChanged() { foreach (var w in Windows) w.PlaceForIdle(); }
+
+        /// <summary>
+        /// The bars beside the taskbar follow it right now, not at their next look (a tenth of a second later):
+        /// Start opening brings the taskbar up, and the bars' own coming up (their window, their widgets) landed in
+        /// the middle of its slide and the menu's, and both stuttered.
+        /// </summary>
+        internal static void FollowNow() { foreach (var w in Windows) try { w.FollowNow(); } catch (Exception ex) { CrashLog.Write("info bar follow", ex); } }
+
+        /// <summary>Start closed: like the taskbar, a moment and while the mouse is on them (CustomTaskbar.KeepUpUnderMouse).</summary>
+        internal static void KeepUpUnderMouse() { foreach (var w in Windows) w.KeepUp(); }
+
+        /// <summary>
+        /// Start is opening: every bar comes up with it, even over a maximized or full-screen app. Each gets ready now
+        /// and waits at Start's gate (StartMenuWindow.BarsGate), so they all slide in with the menu and the taskbar.
+        /// </summary>
+        internal static void ComeUpForStart() { foreach (var w in Windows) try { w.ComeUpForStart(); } catch (Exception ex) { CrashLog.Write("info bar start", ex); } }
+
+        /// <summary>A bar coming up with Start still waits for its glass.</summary>
+        internal static bool GlassPending => Windows.Any(w => w.GlassPending);
+
+        /// <summary>Start's gate opened: the bars waiting to slide in start now.</summary>
+        internal static void ReleaseHeld() { foreach (var w in Windows) try { w.ReleaseHold(); } catch (Exception ex) { CrashLog.Write("info bar release", ex); } }
+
+        /// <summary>The bars' text color was chosen (CustomTaskbar.InkColor): every bar in it now.</summary>
+        internal static void ReInkAll() { foreach (var w in Windows) w.ReInk(); }
+
         internal static void RebuildAll()
         {
             foreach (var w in Windows) w.Rebuild();
@@ -496,6 +524,9 @@ namespace WinPlus
         /// <summary>The strip kept for it (its room), in screen pixels.</summary>
         public CustomTaskbar.RECT Strip => _strip;
         public int PlacedEdge => _edge;
+        internal CustomTaskbar.RECT PlacedRect => _placed;
+        /// <summary>On a line of its own (not beside a taskbar piece), on the screen.</summary>
+        internal bool OnOwnLine => _share == null && IsVisible && _placed.Width > 0;
         /// <summary>Where it is at its full length (shortening it doesn't move the widgets), in screen pixels; for the widgets' grid.</summary>
         internal CustomTaskbar.RECT GridRect => _full.Width > 0 && _full.Height > 0 ? _full : _placed;
         /// <summary>Its room is kept (also while it's slid away for a full-screen app, so the windows don't jump).</summary>
@@ -874,7 +905,7 @@ namespace WinPlus
             b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
             b.PreviewMouseLeftButtonDown += (_, _) => b.Background = _pressed;
             b.PreviewMouseLeftButtonUp += (_, _) => b.Background = b.IsMouseOver ? _hover : Brushes.Transparent;
-            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; Click(id); };
+            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; Click(id, b); };
             c.Root = b;
             return c;
         }
@@ -1064,11 +1095,11 @@ namespace WinPlus
         }
 
         /// <summary>A click on a piece: the clock and dates open the calendar (like the taskbar's clock), the numbers Task Manager.</summary>
-        private static void Click(string id)
+        private static void Click(string id, FrameworkElement from)
         {
             try
             {
-                if (id is "clock" or "date" or "hijri" or "prayer") KeyPress.Send(KeyPress.LWin, KeyPress.N);
+                if (id is "clock" or "date" or "hijri" or "prayer") ShellFlyout.Open(from, KeyPress.LWin, KeyPress.N);
                 else if (id == "net") System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true });
                 else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("taskmgr.exe") { UseShellExecute = true });
             }
@@ -1112,11 +1143,17 @@ namespace WinPlus
 
         private bool _lightBehind;
 
+        internal void ReInk() => SetInk(_lightBehind);
+
         private void SetInk(bool lightBehind)
         {
             _lightBehind = lightBehind;
             // All its text in the taskbar clock's color (when Wibn's taskbar is up), else white or dark for what's behind.
-            var ink = CustomTaskbar.ClockInk ?? (lightBehind ? Color.FromRgb(0x1C, 0x1C, 0x1E) : Color.FromRgb(0xF5, 0xF5, 0xF7));
+            // Beside a taskbar piece: the clock's color, so they look one. On a line of its own: for what's behind its
+            // own glass (with the taskbar's it was dark at the top over a dark page, when the taskbar below was over a
+            // light one, and couldn't be read).
+            var ink = CustomTaskbar.FixedInk ?? (_share != null ? CustomTaskbar.ClockInk : null)
+                      ?? (lightBehind ? Color.FromRgb(0x1C, 0x1C, 0x1E) : Color.FromRgb(0xF5, 0xF5, 0xF7));
             _ink.Color = ink;
             _muted.Color = ink;
             _line.Color = Color.FromArgb(0x40, ink.R, ink.G, ink.B);
@@ -1368,10 +1405,11 @@ namespace WinPlus
             int dx = 0, dy = 0;
             if (slide > 0)
             {
-                if (_edge == 0) dy = (int)Math.Round((_monitor.Bottom - r.Top) * slide);
-                else if (_edge == 1) dy = -(int)Math.Round((r.Bottom - _monitor.Top) * slide);
-                else if (_edge == 2) dx = -(int)Math.Round((r.Right - _monitor.Left) * slide);
-                else dx = (int)Math.Round((_monitor.Right - r.Left) * slide);
+                int D(int own) => (int)Math.Round((_slideDepth > 0 ? _slideDepth : own) * slide);   // as far as the other bars on its edge
+                if (_edge == 0) dy = D(_monitor.Bottom - r.Top);
+                else if (_edge == 1) dy = -D(r.Bottom - _monitor.Top);
+                else if (_edge == 2) dx = -D(r.Right - _monitor.Left);
+                else dx = D(_monitor.Right - r.Left);
             }
             return (r.Left + dx, r.Top + dy);
         }
@@ -1442,6 +1480,7 @@ namespace WinPlus
         private DateTime? _edgeSince;   // since when the mouse is at the edge (it comes after a second there)
         private readonly DispatcherTimer _reveal;
         private double _slide, _slideFrom, _slideTo;   // 0 = in its place, 1 = fully off the screen
+        private int _slideDepth;   // how far it slides (pixels): as far as the other bars on its edge
         private SlideTimer? _slideClock;
         private const double SlideMs = 170;
         private System.Diagnostics.Stopwatch? _slideHold;   // waiting for the glass before sliding in
@@ -1485,9 +1524,11 @@ namespace WinPlus
             _covered = want;
             if (want)
             {
-                _revealUntil = DateTime.MinValue;
+                // Kept up a moment (Start just closed, see KeepUp): the reveal look decides, the mouse on it keeps it.
+                bool keep = DateTime.Now < _revealUntil;
+                if (!keep) _revealUntil = DateTime.MinValue;
                 _reveal.Start();
-                SlideTo(1);
+                if (!keep) SlideTo(1);
             }
             else
             {
@@ -1520,7 +1561,7 @@ namespace WinPlus
                 _edgeSince ??= now;
                 if ((now - _edgeSince.Value).TotalMilliseconds < CustomTaskbar.EdgeHoldMs) atEdge = false;
             }
-            if (atEdge || (_slideTo == 0 && onIt)) _revealUntil = now.AddMilliseconds(250);
+            if (atEdge || (_slideTo == 0 && onIt) || StartMenu.BarsDue) _revealUntil = now.AddMilliseconds(250);   // Start open: up with it
             SlideTo(now < _revealUntil ? 0 : 1);
         }
 
@@ -1535,8 +1576,57 @@ namespace WinPlus
                 try { w.Content.Covered(covered); } catch (Exception ex) { CrashLog.Write("bar widget cover", ex); }
         }
 
+        internal void FollowNow()
+        {
+            if (!_moving && !_resizing) Place();
+        }
+
+        internal void ComeUpForStart()
+        {
+            if (_closed || _moving || _resizing) return;
+            if (_fullscreen || _covered) _revealUntil = DateTime.Now.AddMilliseconds(250);   // RevealTick keeps it up while Start is open
+            Place();
+            if (_share == null && (_fullscreen || _covered)) SlideTo(0);
+        }
+
+        internal bool GlassPending => _slideClock != null && _slideTo == 0 && _slideHold != null && _glass != null && !_glass.ShowsNow();
+
+        internal void ReleaseHold()
+        {
+            if (_holdHooked) Hold(true);
+        }
+
+        /// <summary>
+        /// Start closed: it goes now, in the same moment as the taskbar and the clock's bar (not at its next look, with
+        /// the time Start kept it up still left). Only with the mouse really on it does it stay a moment.
+        /// </summary>
+        internal void KeepUp()
+        {
+            if (_closed || _moving || _resizing) return;
+            var p = _placed;
+            bool onIt = _slideTo == 0 && _slide < 1 && GetCursorPos(out var c)
+                        && c.X >= p.Left && c.X < p.Right && c.Y >= p.Top && c.Y < p.Bottom;
+            _revealUntil = onIt ? DateTime.Now.AddMilliseconds(400) : DateTime.MinValue;
+            _edgeSince = null;
+            // Windows may have said "no full-screen app" while Start was in front, and says it again only later: the
+            // app the taskbar knows is full screen on this screen counts now.
+            if (_share == null && !_fullscreen && !_covered && CustomTaskbar.FullscreenAppOn(_monitor))
+            {
+                _fullscreen = true;
+                _reveal.Start();
+            }
+            if (_fullscreen || _covered) RevealTick();
+        }
+
+        internal void PlaceForIdle()
+        {
+            if (CustomTaskbar.IdleHidden) SlideTo(1);
+            else if (!_moving && !_resizing) Place();
+        }
+
         private void SlideTo(double to)
         {
+            if (CustomTaskbar.IdleHidden) to = 1;   // left alone on the desktop: away until it's used again
             if (to == 0) CoverWidgets(false);
             if (_slideClock != null ? _slideTo == to : _slide == to) return;
             // A live glass stays on as it slides (it follows the bar); thrown away and built again, the bars along
@@ -1544,9 +1634,11 @@ namespace WinPlus
             if (to > 0 && !LiquidGlass.LiveStream) { _glass?.Dispose(); _glass = null; }
             // Coming in from off the screen: it waits (a moment at most) for its glass, so it slides in with it. It
             // came in without it (the glass hides with the bar and needs a new picture first), then it showed.
-            _slideHold = to < _slide && _slide >= 1 && _glass != null ? System.Diagnostics.Stopwatch.StartNew() : null;
+            // While Start is coming up it waits for Start's gate too, glass or not (see StartMenuWindow.BarsGate).
+            _slideHold = to < _slide && _slide >= 1 && (_glass != null || StartMenuWindow.BarsGate) ? System.Diagnostics.Stopwatch.StartNew() : null;
             if (!IsVisible) Show();
             _slideFrom = _slide;
+            _slideDepth = _placed.Width > 0 ? CustomTaskbar.SlideDepth(_placed, _monitor) : 0;   // one block with the other bars on its edge
             _slideTo = to;
             var run = new SlideTimer();
             _slideClock = run;
@@ -1564,12 +1656,16 @@ namespace WinPlus
         private bool _holdHooked;
 
         /// <summary>Each frame (on the window thread) while it waits for its glass before sliding in.</summary>
-        private void HoldFrame(object? sender, EventArgs e)
+        private void HoldFrame(object? sender, EventArgs e) => Hold(false);
+
+        /// <summary>While Start is coming up it waits for Start's gate, then starts right away (force) with the menu.</summary>
+        private void Hold(bool force)
         {
+            if (!force && StartMenuWindow.BarsGate) return;
             if (_slideClock is { } run && _slideHold != null)
             {
                 // ShowsNow also lets the bar keep its own color until the glass is on the screen (not see-through).
-                if (_glass != null && !_glass.ShowsNow() && _slideHold.ElapsedMilliseconds < GlassWaitMs) return;
+                if (!force && _glass != null && !_glass.ShowsNow() && _slideHold.ElapsedMilliseconds < GlassWaitMs) return;
                 run.Restart();
                 StartSlide(run);
             }
@@ -1601,7 +1697,7 @@ namespace WinPlus
             if (!ReferenceEquals(_slideClock, run)) return false;
             double t = Math.Min(1, (gpu ? run.Elapsed : run.Step()) / SlideMs);
             _slide = t >= 1 ? _slideTo : _slideFrom + (_slideTo - _slideFrom) * (1 - Math.Pow(1 - t, 3));
-            if (!gpu) MoveWindow(0x0010 /* NOACTIVATE */ | 0x4 /* NOZORDER */ | 0x1 /* NOSIZE */);
+            if (!gpu) MoveWindow(0x0010 /* NOACTIVATE */ | 0x4 /* NOZORDER */ | 0x1 /* NOSIZE */ | 0x4000 /* ASYNCWINDOWPOS: never waits on the window thread */);
             if (t < 1) return true;
             Dispatcher.BeginInvoke(new Action(() => SlideDone(run)));
             return false;
@@ -1622,6 +1718,7 @@ namespace WinPlus
         private void Tick()
         {
             if (_closed) return;
+            CustomTaskbar.IdleTickAlone();
             if (!_moving && !_resizing) Place();
             SetInk(_lightBehind);   // the clock's color may have changed
             foreach (var w in _widgets.Values) if (w.Info.Color == "ink") ApplyColor(w);   // follows the clock's color
@@ -1848,6 +1945,7 @@ namespace WinPlus
             var streams = new MenuItem { Header = Lang.T("يظهر في البث"), IsCheckable = true, IsChecked = CustomTaskbar.ShowInStreams };
             streams.Click += (_, _) => CustomTaskbar.ShowInStreams = streams.IsChecked;
             menu.Items.Add(streams);
+            menu.Items.Add(TaskbarBar.InkMenu());
             menu.Items.Add(new Separator());
             var add = new MenuItem { Header = Lang.T("أضف تاسك بار إضافي ثاني") };
             add.Click += (_, _) => AddAnother();

@@ -240,7 +240,7 @@ namespace WinPlus
                 {
                     // Windows can't read this one (e.g. HEIC without the extension):
                     // FFmpeg decodes it to PNG first.
-                    string png = Path.Combine(Path.GetTempPath(), $"winplus-{Guid.NewGuid():N}.png");
+                    string png = Path.Combine(Path.GetTempPath(), $"wibn-{Guid.NewGuid():N}.png");
                     try
                     {
                         await RunFfmpegAsync(new[] { "-i", input, "-frames:v", "1", png }, null, cancel);
@@ -296,6 +296,25 @@ namespace WinPlus
                 if (a >= 0 && audio == null) audio = Codec(line, a + 7);
             }
             return new StreamInfo(video, audio);
+        }
+
+        /// <summary>How long the file plays, in seconds, read from FFmpeg's "Duration:" line. 0 if unknown.</summary>
+        internal static async Task<double> ProbeDurationAsync(string input, CancellationToken cancel)
+        {
+            string exe = FindFfmpeg() ?? throw new FfmpegMissingException();
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            foreach (var a in new[] { "-hide_banner", "-nostdin", "-i", input }) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi)!;
+            string err = await p.StandardError.ReadToEndAsync(cancel);
+            await p.WaitForExitAsync(cancel);
+            foreach (var line in err.Split('\n'))
+            {
+                int i = line.IndexOf("Duration: ", StringComparison.Ordinal);
+                if (i >= 0 && line.Length >= i + 21 &&
+                    TimeSpan.TryParse(line.Substring(i + 10, 11), CultureInfo.InvariantCulture, out var d))
+                    return d.TotalSeconds;
+            }
+            return 0;
         }
 
         private static string Codec(string line, int start)

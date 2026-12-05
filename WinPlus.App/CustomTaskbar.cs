@@ -75,6 +75,64 @@ namespace WinPlus
         public static bool Labels { get => Get("Labels", 0) != 0; set { Set("Labels", value ? 1 : 0); Restyle(); } }
         /// <summary>Every icon on the bar in white and a little see-through.</summary>
         public static bool WhiteIcons { get => Get("WhiteIcons", 0) != 0; set { Set("WhiteIcons", value ? 1 : 0); Restyle(); } }
+
+        /// <summary>
+        /// The color of the text and icons on every bar (Wibn's taskbar, the clock's, the info bars): -1 = by itself
+        /// (white, or dark over something light behind), else 0xRRGGBB. "White icons" are drawn in it too.
+        /// </summary>
+        public static int InkColor
+        {
+            get => Get("InkColor", -1);
+            set
+            {
+                Set("InkColor", value < 0 ? -1 : value & 0xFFFFFF);
+                foreach (var b in _bars.Values) b.ReInk();
+                InfoBar.ReInkAll();
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>
+        /// The bars go away when the PC is left alone on the desktop this many minutes (only the wallpaper stays);
+        /// any mouse or key brings them back. On, after 5 minutes, by default.
+        /// </summary>
+        public static bool IdleHide { get => Get("IdleHide", 1) != 0; set { Set("IdleHide", value ? 1 : 0); Poke(); } }
+        public static int IdleMinutes { get => Math.Clamp(Get("IdleMinutes", DefaultIdleMinutes), 1, 60); set { Set("IdleMinutes", Math.Clamp(value, 1, 60)); Poke(); } }
+        public const int DefaultIdleMinutes = 5;
+
+        /// <summary>The bars are away now: the PC was left alone on the desktop (see <see cref="IdleHide"/>).</summary>
+        internal static bool IdleHidden { get; private set; }
+
+        /// <summary>Wibn's taskbar off, only info bars up: they check it themselves (every second).</summary>
+        internal static void IdleTickAlone()
+        {
+            if (_running) return;
+            bool idle = IdleOnDesktop(GetForegroundWindow());
+            if (idle == IdleHidden) return;
+            IdleHidden = idle;
+            InfoBar.IdleChanged();
+        }
+
+        /// <summary>No mouse or key for the chosen minutes, and the desktop is what's in front (not an app).</summary>
+        private static bool IdleOnDesktop(IntPtr fg)
+        {
+            if (!IdleHide) return false;
+            var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (!GetLastInputInfo(ref info)) return false;
+            uint idleMs = unchecked((uint)Environment.TickCount - info.dwTime);
+            if (idleMs < IdleMinutes * 60_000u) return false;
+            if (fg == IntPtr.Zero || TaskbarApps.Ours.Contains(fg)) return true;
+            var cls = new System.Text.StringBuilder(32);
+            GetClassName(fg, cls, cls.Capacity);
+            return cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+        }
+
+        [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+        [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+
+        /// <summary>The chosen text color; null = by itself.</summary>
+        internal static System.Windows.Media.Color? FixedInk =>
+            InkColor is int c and >= 0 ? System.Windows.Media.Color.FromRgb((byte)(c >> 16), (byte)(c >> 8), (byte)c) : null;
         /// <summary>0 = like Windows (48), 1 = thicker (56), 2 = thickest (64).</summary>
         public static int Thickness { get => Get("Thickness", 1); set { Set("Thickness", value); Restyle(); } }
         /// <summary>Where Wibn's bar is: 0 = where Windows' taskbar is (the bottom), 1 = top. Set by dragging the bar.
@@ -331,7 +389,7 @@ namespace WinPlus
         private static readonly Dictionary<IntPtr, TaskbarBar> _bars = new();   // Windows' taskbar window → our bar
 
         /// <summary>The color of the taskbar's clock right now (it changes with what's behind); null = Wibn's taskbar isn't up.</summary>
-        internal static System.Windows.Media.Color? ClockInk => _bars.Values.FirstOrDefault()?.Ink.Color;
+        internal static System.Windows.Media.Color? ClockInk => _bars.Values.FirstOrDefault()?.TrayInk.Color;
         private static DispatcherTimer? _timer;
         private static Process? _guard;
         private static bool _running;
@@ -385,6 +443,49 @@ namespace WinPlus
                 }));
             }
             catch { Interlocked.Exchange(ref _poked, 0); }
+        }
+
+        /// <summary>
+        /// Start closed: the bars it brought up stay a moment, and as long as the mouse is on them (like the mouse at
+        /// the edge brought them), so a click on them that closed Start still gets to them.
+        /// </summary>
+        /// <summary>A full-screen (or maximized, with "hide in full screen") app on this screen, as the last look saw it.</summary>
+        internal static bool FullscreenAppOn(RECT monitor) =>
+            _fullscreenApp.Values.Any(a => FillsScreen(a, monitor));
+
+        internal static void KeepUpUnderMouse()
+        {
+            // Only a bar the mouse is really on: the others go right away, with the menu. (Kept up for everyone, the
+            // mouse over the menu fading out counted as "over Wibn" and they all went a good while after it.)
+            if (!GetCursorPos(out var c)) return;
+            var until = DateTime.Now.AddMilliseconds(400);
+            foreach (var (tray, bar) in _bars)
+            {
+                if (bar.Gone) continue;
+                foreach (var (r, _) in bar.ScreenPieces().ToList())
+                {
+                    if (!r.Contains(c)) continue;
+                    if (ClockApartEdge(Edge) >= 0 && Covers(r, bar.ClockSpot)) _clockRevealUntil[tray] = until;
+                    else _revealUntil[tray] = until;
+                }
+            }
+        }
+
+        /// <summary>A bar just shown is still waiting for its glass before it slides in.</summary>
+        internal static bool BarsComingUp() => _bars.Values.Any(b => !b.Gone && b.ComingUp);
+
+        /// <summary>Start's gate opened: the bars waiting to slide in start now, in the same frame as the menu.</summary>
+        internal static void ReleaseHeld()
+        {
+            foreach (var b in _bars.Values)
+                if (!b.Gone) try { b.ReleaseHold(); } catch (Exception ex) { CrashLog.Write("taskbar release", ex); }
+        }
+
+        /// <summary>The bars are decided right now (on the window thread), not in a moment: Start opening places itself next to them.</summary>
+        internal static void TickNow()
+        {
+            if (!_running) return;
+            try { Tick(); } catch (Exception ex) { CrashLog.Write("taskbar tick", ex); }
         }
 
         private static void Start()
@@ -480,6 +581,17 @@ namespace WinPlus
             // they are until it's let go, so nothing slides or redraws under the drag.
             bool dragging = fg != IntPtr.Zero && TaskbarPlacement.InMoveSize(GetWindowThreadProcessId(fg, out _));
 
+            // Left alone on the desktop for a while: every bar slides away and only the wallpaper stays, until the
+            // mouse or a key is touched.
+            // Start (Wibn's or Windows') or search open: every bar on every screen comes up with it.
+            bool startAny = !_peeking && (StartMenu.BarsDue || IsStartOrSearch(fg));
+            bool idle = !_peeking && !dragging && !startAny && IdleOnDesktop(fg);
+            if (idle != IdleHidden)
+            {
+                IdleHidden = idle;
+                InfoBar.IdleChanged();
+            }
+
             bool anyFullscreen = false, anyCovered = false;
             var front = dragging ? (Rect: (RECT?)null, Dragging: true) : FrontWindow();
             foreach (var tray in trays)
@@ -535,8 +647,9 @@ namespace WinPlus
                 }
                 anyFullscreen |= fullscreen;
                 var strip = edge != 0 ? EdgeStrip(mi.rcMonitor, tray, edge) : Strip(rect, mi.rcMonitor, mi.rcWork, tray);
-                // Start (or search) open on this screen: the bar comes up with it, even over a full-screen app.
-                bool startOpen = fullscreen && IsStartOrSearch(fg) && MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == monitor;
+                // Start (Wibn's or Windows') or search open: every bar on every screen comes up with it, even over a
+                // full-screen app or a window that covers it.
+                bool startOpen = startAny;
                 // A game: the mouse at the edge (aiming, turning the camera) doesn't bring the bar, only the Windows key.
                 bool game = fullscreen && HideInFullscreen && GamesKeyOnly && !startOpen &&
                             GameBoost.IsGameWindow(IsOursOrNothing(fg) && _fullscreenApp.TryGetValue(tray, out var fsApp) ? fsApp : fg,
@@ -567,14 +680,18 @@ namespace WinPlus
                 if (!fullscreen && !clockCovered) _clockRevealUntil.Remove(tray);
                 if (!dragging) bar.ClockCoverHidden = clockCovered;
                 anyCovered |= appsCovered || clockCovered;
-                bar.Place(strip, mi.rcMonitor, visible, rect, slide: (HideInFullscreen || appsCovered || clockCovered) && !_peeking, overFullscreen: fullscreen && !dragging, clockVisible: clockVisible);
+                if (idle) visible = clockVisible = false;
+                bar.Place(strip, mi.rcMonitor, visible, rect, slide: (HideInFullscreen || appsCovered || clockCovered || idle || bar.IdleBack) && !_peeking, overFullscreen: fullscreen && !dragging && !startOpen, clockVisible: clockVisible);
+                bar.IdleBack = idle;   // coming back from it: it slides in too
                 if (tray == trays[0]) TrayHost.SetRect(strip);   // where the taskbar is, for anything that asks
             }
             // Over a full-screen app it checks the mouse more often, so the bar comes up right away.
             if (_timer != null)
             {
                 // (Not while a window is being dragged: the bars stay as they are then anyway.)
-                var want = TimeSpan.FromMilliseconds(((anyFullscreen && HideInFullscreen) || anyCovered) && !WindowDrag.Active ? 40 : 250);
+                // (Nor while Wibn's Start is open: the bars are up anyway, and this look every 40 ms over a maximized
+                // window took the frames the menu needed to come up smoothly.)
+                var want = TimeSpan.FromMilliseconds(((anyFullscreen && HideInFullscreen) || anyCovered) && !WindowDrag.Active && !StartMenu.IsOpen ? 40 : 250);
                 if (_timer.Interval != want) _timer.Interval = want;
             }
         }
@@ -738,6 +855,43 @@ namespace WinPlus
             return r.Width > 0 && r.Height > 0 ? (r, false) : (null, false);
         }
 
+        // ---- One slide for every bar on an edge ----------------------------------------------------------
+        //
+        // Each bar slid as far as it is from the screen's edge, in the same time: the clock's bar right at the top
+        // went a short way (slowly), the extra bars under it a long way (fast), and they looked like two animations.
+        // Now every bar on an edge slides the same distance (the farthest one's), so they move as one block.
+
+        /// <summary>Which edge a bar is on: 0 bottom, 1 top, 2 left, 3 right.</summary>
+        private static int EdgeOf(RECT r, RECT m) =>
+            r.Width >= r.Height ? ((r.Top + r.Bottom) / 2 < (m.Top + m.Bottom) / 2 ? 1 : 0)
+                                : ((r.Left + r.Right) / 2 < (m.Left + m.Right) / 2 ? 2 : 3);
+
+        private static int DepthFrom(RECT r, RECT m, int edge) => edge switch
+        {
+            0 => m.Bottom - r.Top, 1 => r.Bottom - m.Top, 2 => r.Right - m.Left, _ => m.Right - r.Left,
+        };
+
+        /// <summary>How far a bar at r slides to be off the screen together with the other bars on its edge (pixels).</summary>
+        internal static int SlideDepth(RECT r, RECT m)
+        {
+            int edge = EdgeOf(r, m);
+            int d = DepthFrom(r, m, edge);
+            void Take(RECT o)
+            {
+                if (o.Width <= 0 || o.Height <= 0 || o.Left >= m.Right || o.Right <= m.Left || o.Top >= m.Bottom || o.Bottom <= m.Top) return;
+                if (EdgeOf(o, m) == edge) d = Math.Max(d, DepthFrom(o, m, edge));
+            }
+            try
+            {
+                foreach (var b in _bars.Values)
+                    if (!b.Gone) { Take(b.PlacedRect); if (b.ClockOnItsOwn) Take(b.ClockSpot); }
+                foreach (var w in InfoBar.Windows)
+                    if (w.OnOwnLine) Take(w.PlacedRect);
+            }
+            catch { }
+            return Math.Min(d, edge <= 1 ? m.Height / 2 : m.Width / 2);
+        }
+
         internal static bool Covers(RECT a, RECT b) =>
             a.Width > 0 && b.Width > 0 && a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom;
 
@@ -824,13 +978,13 @@ namespace WinPlus
             return shown;
         }
 
-        /// <summary>How long the mouse stays at the edge before a hidden bar comes (ms; 0 = at once). Half a second by default.</summary>
+        /// <summary>How long the mouse stays at the edge before a hidden bar comes (ms; 0 = at once). A quarter of a second by default.</summary>
         public static int EdgeHoldMs
         {
             get => Math.Clamp(_edgeHold ??= Get("EdgeHoldMs", DefaultEdgeHoldMs), 0, 2000);
             set { _edgeHold = Math.Clamp(value, 0, 2000); Set("EdgeHoldMs", _edgeHold.Value); }
         }
-        public const int DefaultEdgeHoldMs = 500;
+        public const int DefaultEdgeHoldMs = 250;
         private static int? _edgeHold;   // (read 25 times a second over a full-screen app: not from the registry each time)
         private static readonly Dictionary<(bool Clock, IntPtr Tray), DateTime> _edgeSince = new();
 

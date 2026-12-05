@@ -35,11 +35,14 @@ namespace WinPlus
             "ram" => Ram(),
             "lock" => Lock(),
             "startup" => Startup(),
+            "uninstall" => UninstallHelp(),
+            "startmenu" => StartMenuHelp(),
             "downloads" => Downloads(),
             "convert" => Convert(),
             "resize" => Resize(),
             "compress" => Compress(),
             "archive" => Archive(),
+            "audiovideo" => AudioVideo(),
             "video" => Video(),
             "capture" => Capture(),
             "volume" => Volume(),
@@ -49,6 +52,7 @@ namespace WinPlus
             "glass" => Glass(),
             "anim" => Animations(),
             "wallpapers" => WallpapersHelp(),
+            "discord" => DiscordHelp(),
             "general" => General(),
             _ => null,
         };
@@ -61,8 +65,8 @@ namespace WinPlus
             new[]
             {
                 I("تاسك بار Wibn", "Wibn taskbar",
-                  "يخفي تاسك بار ويندوز ويحط بداله تاسك بار من Wibn: ستارت والبحث، برامجك المثبتة والمفتوحة (كليك يفتحها أو يصغّرها، واسحب أي برنامج لمكان ثاني عشان ترتبهم، وقف عليها بالماوس وتشوف صورة حية لنوافذها واضغط على الصورة عشان تروح لهالنافذة بالذات. ولو البرنامج فيه أكثر من نافذة، كليك عليه يطلّع كل نوافذه وكليك ثاني يخفيها كلها. وحرّك عجلة الماوس على أيقونة برنامج عشان ترفع أو توطّي صوته هو بس)، ولغة الكيبورد (كليك عليها يغيّرها)، والنت والصوت (حرّك عجلة الماوس عليه عشان ترفع أو تنزّل الصوت) والساعة. تختار شكله: كامل أو عائم (الويدجتات اللي على الأطراف تتحاذى معه، وبينه وبين الويدجتات نفس المسافة اللي بين الويدجتات) أو دوك بالنص، وسماكته، وينزل ويختفي لما تكبّر نافذة أو يكون برنامج أو لعبة بملء الشاشة (النافذة المكبّرة تاخذ الشاشة كلها) (ودّ الماوس لآخر الشاشة تحت ويطلع، وشيل الماوس عنه وينزل، ولما تضغط زر ويندوز وتنفتح قائمة ابدأ أو البحث يطلع معها، وتقدر تطفي هالشي)، والخلفية زجاج (بإعدادات صفحة Liquid Glass، يوريك اللي وراه على طول مثل الفيديو والنوافذ، وتطلع في السكرين شوت (PrintScreen وWin+Shift+S وتصوير Wibn)، وفي البث والتسجيل مثل ديسكورد وOBS تطلع مع خيار \"يظهر في البث\"، ويصير لحاله مع OBS) أو لون أو شفاف، وحجم الأيقونات ومكانها. اسحب أي برنامج عليه عشان تثبّته، واسحب المثبتة عشان ترتبها. ولو تبيه أقصر، اسحبه من طرفه اليمين أو اليسار لجوّا (الطرفين يتحركون مع بعض ويبقى بالنص)، ودبل كليك على الطرف يرجّعه بطوله الكامل. تصغيره ما يحرّك الويدجتات. وتقدر تنقله لفوق أو تحت: امسكه من مكان فاضي فيه واسحبه لفوق أو تحت، يطلع لك مكانه الجديد ملوّن، وأول ما تفلته ينتقل. النوافذ المكبّرة والويدجتات يفسحون له مكان ويتوزعون من جديد، وEsc يلغي السحب. ولو تبي الساعة واللي حولها في تاسك بار لحالها، شغّل \"الساعة في تاسك بار منفصل\" من صفحة التاسك بار: البرامج تصير في قطعة والساعة في قطعة ثانية، وكل وحدة لها زجاجها. ولو تبي الساعة فوق والبرامج تحت (أو العكس)، امسك قطعة الساعة من مكان فاضي واسحبها لفوق (تروح لنفس الجهة اللي كانت فيها آخر مرة، يمين أو يسار، وتغيّرها من كليك يمين عليها ← جهة تاسك بار الساعة)، واسحبها لنفس طرف البرامج عشان ترجع جنبها. النوافذ والويدجتات يفسحون لها مكان. وتقدر تطوّل أي قطعة: اسحب طرف قطعة البرامج (الطرفين لو هي بالنص) أو طرف قطعة الساعة الداخلي (اللي جهة النص) لبرّا عشان تطول، ولجوّا عشان تقصر، ودبل كليك على الطرف يرجّعها على قد اللي فيها. ولو الساعة في تاسك بار لحالها، اضغط Shift وإنت تسحب طرفها، ويتوازن مع أقرب ويدجت فوقه (أو تحته) ويصيرون بنفس العرض. وكليك يمين على مكان فاضي في التاسك بار يطلّع القائمة عند الماوس. ولو طوّلت قطعة الساعة، كليك يمين عليها ← مكان الساعة في التاسك بار عشان تختار يمين أو يسار أو الوسط. وأيقونات البرامج اللي جنب الساعة (ديسكورد، ستيم…) تطلع فيه نفسه: تختار من صفحة التاسك بار أيها يبان، والباقي تحت السهم. كليك وكليك يمين عليها مثل ويندوز بالضبط.",
-                  "Hides Windows' taskbar and puts Wibn's in its place: Start and search, your pinned and open apps (click to open or minimize; drag any app to another spot to reorder them; hover to see live pictures of their windows and click a picture to go to that window. An app with several windows: a click brings them all up, another click minimizes them all. Scroll the mouse wheel on an app's icon to turn just that app's volume up or down), the keyboard language (click it to switch), network and sound (scroll the mouse wheel on it to change the volume) and the clock. Pick its shape: full, floating (the widgets at the far sides line up with it, and it sits as far from the widgets as they are from each other) or a centered dock, and its thickness; it slides down out of sight when a window is maximized (it then takes the whole screen) or an app or game is full screen (move the mouse to the bottom edge to slide it up, move away and it slides down; it also comes up when you press the Windows key and Start or search opens; and you can turn this off); a glass (with the Liquid Glass page's settings; it shows what's behind it live, videos and windows too, and the bars show in screenshots (PrintScreen, Win+Shift+S, Wibn's capture), and in streams and recordings like Discord and OBS with \"Show in streams\", which turns on by itself with OBS), color or see-through background; and the icons' size and position. Drag any app onto it to pin it, and drag pinned ones to reorder them. To make it shorter, drag its right or left end inward (both ends move together and it stays centered); double-click an end to make it full length again. Shortening it doesn't move the widgets. You can also move it to the top or bottom: hold an empty spot on it and drag it up or down; its new place lights up, and it moves there when you let go. Maximized windows and the widgets make room for it and spread out again; Esc cancels the drag. To have the clock and what's around it on a taskbar of their own, turn on \"Clock on a separate taskbar\" on the Taskbar page: the apps go on one piece and the clock on another, each with its own glass. To have the clock at the top and the apps at the bottom (or the other way round), hold an empty spot of the clock's piece and drag it up (it goes to the same side, right or left, it was on last time; change it with right-click → Clock bar side); drag it to the apps' edge to put it back beside them. Windows and widgets make room for it. You can make either piece longer: drag the end of the apps' piece (either end when it's in the middle) or the inner end of the clock's piece (the one toward the middle) outward to lengthen it, inward to shorten it; double-click the end to make it just as long as what's on it again. With the clock on a bar of its own, hold Shift while dragging its end and it lines up with the nearest widget over (or under) it, so they're just as wide. Right-clicking an empty spot of the taskbar opens its menu right at the mouse. If you lengthen the clock's piece, right-click it → Clock position in its bar to pick right, left or middle. The icons next to the clock (Discord, Steam…) show on it too: choose on the Taskbar page which ones show, the rest go under the arrow. Click and right-click them just like on Windows.",
+                  "يخفي تاسك بار ويندوز ويحط بداله تاسك بار من Wibn: ستارت والبحث، برامجك المثبتة والمفتوحة (كليك يفتحها أو يصغّرها، واسحب أي برنامج لمكان ثاني عشان ترتبهم، وقف عليها بالماوس وتشوف صورة حية لنوافذها واضغط على الصورة عشان تروح لهالنافذة بالذات. ولو البرنامج فيه أكثر من نافذة، كليك عليه يطلّع كل نوافذه فوق كل البرامج الثانية وكليك ثاني يخفيها كلها. وحرّك عجلة الماوس على أيقونة برنامج عشان ترفع أو توطّي صوته هو بس)، ولغة الكيبورد (كليك عليها يغيّرها)، والنت والصوت (حرّك عجلة الماوس عليه عشان ترفع أو تنزّل الصوت) والساعة. تختار شكله: كامل أو عائم (الويدجتات اللي على الأطراف تتحاذى معه، وبينه وبين الويدجتات نفس المسافة اللي بين الويدجتات) أو دوك بالنص، وسماكته، وينزل ويختفي لما تكبّر نافذة أو يكون برنامج أو لعبة بملء الشاشة (النافذة المكبّرة تاخذ الشاشة كلها) (ودّ الماوس لآخر الشاشة تحت ويطلع، وشيل الماوس عنه وينزل، ولما تضغط زر ويندوز وتنفتح قائمة ابدأ أو البحث يطلع معها، وتقدر تطفي هالشي)، والخلفية زجاج (بإعدادات صفحة Liquid Glass، يوريك اللي وراه على طول مثل الفيديو والنوافذ، وتطلع في السكرين شوت (PrintScreen وWin+Shift+S وتصوير Wibn)، وفي البث والتسجيل مثل ديسكورد وOBS تطلع مع خيار \"يظهر في البث\"، ويصير لحاله مع OBS) أو لون أو شفاف، وحجم الأيقونات ومكانها. اسحب أي برنامج عليه عشان تثبّته، واسحب المثبتة عشان ترتبها. ولو تبيه أقصر، اسحبه من طرفه اليمين أو اليسار لجوّا (الطرفين يتحركون مع بعض ويبقى بالنص)، ودبل كليك على الطرف يرجّعه بطوله الكامل. تصغيره ما يحرّك الويدجتات. وتقدر تنقله لفوق أو تحت: امسكه من مكان فاضي فيه واسحبه لفوق أو تحت، يطلع لك مكانه الجديد ملوّن، وأول ما تفلته ينتقل. النوافذ المكبّرة والويدجتات يفسحون له مكان ويتوزعون من جديد، وEsc يلغي السحب. ولو تبي الساعة واللي حولها في تاسك بار لحالها، شغّل \"الساعة في تاسك بار منفصل\" من صفحة التاسك بار: البرامج تصير في قطعة والساعة في قطعة ثانية، وكل وحدة لها زجاجها. ولو تبي الساعة فوق والبرامج تحت (أو العكس)، امسك قطعة الساعة من مكان فاضي واسحبها لفوق (تروح لنفس الجهة اللي كانت فيها آخر مرة، يمين أو يسار، وتغيّرها من كليك يمين عليها ← جهة تاسك بار الساعة)، واسحبها لنفس طرف البرامج عشان ترجع جنبها. النوافذ والويدجتات يفسحون لها مكان. وتقدر تطوّل أي قطعة: اسحب طرف قطعة البرامج (الطرفين لو هي بالنص) أو طرف قطعة الساعة الداخلي (اللي جهة النص) لبرّا عشان تطول، ولجوّا عشان تقصر، ودبل كليك على الطرف يرجّعها على قد اللي فيها. ولو الساعة في تاسك بار لحالها، اضغط Shift وإنت تسحب طرفها، ويتوازن مع أقرب ويدجت فوقه (أو تحته) ويصيرون بنفس العرض. وكليك يمين على أيقونة أي برنامج يطلّع قائمته مثل ويندوز: ملفاته الأخيرة، وشغّله كمسؤول، وافتح مكان الملف، وثبّته أو شيله، والخصائص، وإنهاء المهمة (يوقفه على طول حتى لو معلّق)، وسكّر النافذة. وكليك يمين على مكان فاضي في التاسك بار يطلّع القائمة عند الماوس. ولو طوّلت قطعة الساعة، كليك يمين عليها ← مكان الساعة في التاسك بار عشان تختار يمين أو يسار أو الوسط. وأيقونات البرامج اللي جنب الساعة (ديسكورد، ستيم…) تطلع فيه نفسه: تختار من صفحة التاسك بار أيها يبان، والباقي تحت السهم. كليك وكليك يمين عليها مثل ويندوز بالضبط.",
+                  "Hides Windows' taskbar and puts Wibn's in its place: Start and search, your pinned and open apps (click to open or minimize; drag any app to another spot to reorder them; hover to see live pictures of their windows and click a picture to go to that window. An app with several windows: a click brings them all up above the other apps, another click minimizes them all. Scroll the mouse wheel on an app's icon to turn just that app's volume up or down), the keyboard language (click it to switch), network and sound (scroll the mouse wheel on it to change the volume) and the clock. Pick its shape: full, floating (the widgets at the far sides line up with it, and it sits as far from the widgets as they are from each other) or a centered dock, and its thickness; it slides down out of sight when a window is maximized (it then takes the whole screen) or an app or game is full screen (move the mouse to the bottom edge to slide it up, move away and it slides down; it also comes up when you press the Windows key and Start or search opens; and you can turn this off); a glass (with the Liquid Glass page's settings; it shows what's behind it live, videos and windows too, and the bars show in screenshots (PrintScreen, Win+Shift+S, Wibn's capture), and in streams and recordings like Discord and OBS with \"Show in streams\", which turns on by itself with OBS), color or see-through background; and the icons' size and position. Drag any app onto it to pin it, and drag pinned ones to reorder them. To make it shorter, drag its right or left end inward (both ends move together and it stays centered); double-click an end to make it full length again. Shortening it doesn't move the widgets. You can also move it to the top or bottom: hold an empty spot on it and drag it up or down; its new place lights up, and it moves there when you let go. Maximized windows and the widgets make room for it and spread out again; Esc cancels the drag. To have the clock and what's around it on a taskbar of their own, turn on \"Clock on a separate taskbar\" on the Taskbar page: the apps go on one piece and the clock on another, each with its own glass. To have the clock at the top and the apps at the bottom (or the other way round), hold an empty spot of the clock's piece and drag it up (it goes to the same side, right or left, it was on last time; change it with right-click → Clock bar side); drag it to the apps' edge to put it back beside them. Windows and widgets make room for it. You can make either piece longer: drag the end of the apps' piece (either end when it's in the middle) or the inner end of the clock's piece (the one toward the middle) outward to lengthen it, inward to shorten it; double-click the end to make it just as long as what's on it again. With the clock on a bar of its own, hold Shift while dragging its end and it lines up with the nearest widget over (or under) it, so they're just as wide. Right-clicking an app's icon opens its menu like on Windows: its recent files, run as administrator, open file location, pin or unpin, properties, end task (stops it right away, even when it's stuck) and close window. Right-clicking an empty spot of the taskbar opens its menu right at the mouse. If you lengthen the clock's piece, right-click it → Clock position in its bar to pick right, left or middle. The icons next to the clock (Discord, Steam…) show on it too: choose on the Taskbar page which ones show, the rest go under the arrow. Click and right-click them just like on Windows.",
                   "تاسك بار على ذوقك بدون ما تلمس ويندوز. لو صار أي خطأ أو تسكّر Wibn، تاسك بار ويندوز يرجع لحاله.",
                   "A taskbar to your taste without touching Windows. If anything goes wrong or Wibn closes, Windows' taskbar comes right back.",
                   a =>
@@ -230,9 +234,27 @@ namespace WinPlus
                       a.Window(150, 40, 100, 70, L("البث", "Stream"));
                       a.Rect(156, 64, 88, 8, Panel, 3, 0xC0);
                   }),
+                I("لون الكتابة والأيقونات", "Text and icon color",
+                  "تختار لون الكتابة والأيقونات في كل التاسك بارات (والساعة وتاسك بار المعلومات): كليك يمين على أي تاسك بار ← لون الكتابة والأيقونات، واختر لون أو \"تلقائي\". وأي لون ثاني من صفحة التاسك بار. التلقائي أبيض، ويصير غامق لما يكون اللي ورا الزجاج فاتح. ولو \"أيقونات بيضاء\" شغّال، أيقونات البرامج تصير بنفس اللون.",
+                  "Pick the color of the text and icons on every taskbar (the clock's and the info bars too): right-click any taskbar → Text and icon color, and pick a color or \"Automatic\". Any other color is on the Taskbar page. Automatic is white, and turns dark when what's behind the glass is light. With \"White icons\" on, the apps' icons take the same color.",
+                  "التاسك بار على ذوقك ويناسب خلفيتك.",
+                  "A taskbar to your taste that suits your wallpaper.",
+                  a => { a.Screen(); a.Rect(8, H - 30, 240, 22, Panel, 6, 0xC0); a.Text(30, H - 26, "Aa", 13, System.Windows.Media.Color.FromRgb(0xFF, 0xD6, 0x0A), true); }),
+                I("يختفي لما تترك الجهاز", "Hide when the PC is left alone",
+                  "لما تترك الجهاز على سطح المكتب بدون ماوس ولا كيبورد، بعد 5 دقايق تختفي كل التاسك بارات وتبقى الخلفية بس. أول ما تحرّك الماوس أو تضغط أي زر ترجع. تشغّله وتطفيه وتختار المدة (من دقيقة لساعة) من صفحة التاسك بار ← الإخفاء.",
+                  "When the PC sits on the desktop with no mouse or keyboard, after 5 minutes every taskbar goes away and only the wallpaper stays. They come back as soon as you move the mouse or press any key. Turn it on or off and pick the time (one minute to an hour) on the Taskbar page → Hiding.",
+                  "خلفيتك تبان كاملة وأنت بعيد عن الجهاز.",
+                  "Your whole wallpaper shows while you're away.",
+                  a => { a.Screen(); a.Text(110, 50, "5:00", 16, Ink, true); }),
+                I("البحث في الإعدادات", "Searching the settings",
+                  "فوق القائمة الجانبية فيه خانة بحث (أو اضغط Ctrl + F): اكتب اسم أي إعداد أو صفحة أو كلمة من وصفه، والقائمة اللي على الجنب تخفي كل شي ما له علاقة وتوريك بس الصفحات اللي تطابق، وتحت كل صفحة الخيارات اللي تطابق منها. اضغط على الخيار وتنفتح صفحته وينوّر عشان تلقاه، وEnter يفتح أول نتيجة. امسح البحث (أو Esc) وترجع القائمة مثل ما كانت.",
+                  "At the top of the side menu there's a search box (or press Ctrl + F): type the name of any setting or page, or a word from its description, and the side menu hides everything else and shows only the pages that match, with their matching options under each one. Click an option and its page opens with it lit up so you find it; Enter opens the first result. Clear the search (or press Esc) and the side menu is back as it was.",
+                  "توصل لأي إعداد على طول بدون ما تدوّر بين الصفحات.",
+                  "Get to any setting at once without hunting through the pages.",
+                  a => { a.Screen(); a.Rect(20, 20, 140, 18, Panel, 6, 0xC0); a.Text(30, 24, "Ctrl+F", 11, Ink, false); }),
                 I("يختفي لما تكون نافذة تحته", "Hides when a window is under it",
-                  "لو رفعت نافذة وصار شريط يغطي عليها (التاسك بار أو الساعة أو تاسك بار المعلومات)، الشريط اللي فوقها بس ينسحب عشان تبان النافذة كاملة، والباقي يظلون مكانهم. يرجع لما تبعد النافذة عنه، أو تلصق الماوس على حافة الشاشة فوقه بالضبط وتخليه لحظة (نص ثانية، وتغيّرها من صفحة التاسك بار ← وقت الماوس على الحافة)، عشان ما يطلع كل ما قرّبت الماوس. وأنت تسحب النافذة ما يتحرك شي، ويقرر أول ما تفلتها. تشغّله وتطفيه من كليك يمين على التاسك بار أو الساعة أو تاسك بار المعلومات ← \"يختفي لما تكون نافذة تحته\"، أو من صفحة التاسك بار.",
-                  "If you raise a window and a bar ends up covering it (the taskbar, the clock or an info bar), only the bar over it slides away so the whole window shows; the others stay where they are. It comes back when the window moves away from it, or when you hold the mouse against the screen's edge right over it for a moment (half a second; change it on the Taskbar page → Time at the edge), so it doesn't pop up every time the mouse goes near. Nothing moves while you're dragging the window: it's decided as soon as you let go. Turn it on or off by right-clicking the taskbar, the clock or an info bar → \"Hide when a window is under it\", or on the Taskbar page.",
+                  "لو رفعت نافذة وصار شريط يغطي عليها (التاسك بار أو الساعة أو تاسك بار المعلومات)، الشريط اللي فوقها بس ينسحب عشان تبان النافذة كاملة، والباقي يظلون مكانهم. يرجع لما تبعد النافذة عنه، أو تلصق الماوس على حافة الشاشة فوقه بالضبط وتخليه لحظة (ربع ثانية، وتغيّرها من صفحة التاسك بار ← وقت الماوس على الحافة)، عشان ما يطلع كل ما قرّبت الماوس. وأنت تسحب النافذة ما يتحرك شي، ويقرر أول ما تفلتها. تشغّله وتطفيه من كليك يمين على التاسك بار أو الساعة أو تاسك بار المعلومات ← \"يختفي لما تكون نافذة تحته\"، أو من صفحة التاسك بار.",
+                  "If you raise a window and a bar ends up covering it (the taskbar, the clock or an info bar), only the bar over it slides away so the whole window shows; the others stay where they are. It comes back when the window moves away from it, or when you hold the mouse against the screen's edge right over it for a moment (a quarter of a second; change it on the Taskbar page → Time at the edge), so it doesn't pop up every time the mouse goes near. Nothing moves while you're dragging the window: it's decided as soon as you let go. Turn it on or off by right-clicking the taskbar, the clock or an info bar → \"Hide when a window is under it\", or on the Taskbar page.",
                   "النافذة كلها تبان، بدون ما تطفي الأشرطة أو تنزّل النافذة.",
                   "The whole window shows, without turning the bars off or moving the window down.",
                   a =>
@@ -242,6 +264,21 @@ namespace WinPlus
                       a.Dashed(84, 6, 90, 18, Muted, 0x10);
                       a.Rect(180, 6, 70, 18, Panel, 6, 0xC0);
                       a.Window(70, 12, 120, 100, L("نافذة", "Window"));
+                  }),
+                I("الإعدادات السريعة", "Quick settings",
+                  "زر الصوت والشبكة والبطارية في تاسك بار Wibn يفتح قائمة Wibn بدل لوحة ويندوز، وتطلع جنب التاسك بار نفسه: تحته لو كان فوق، وفوقه لو كان تحت. فوقها شريط الصوت (اضغط أيقونته عشان تكتم) والسطوع (في اللابتوبات)، وتحتها مربعات: واي فاي وبلوتوث (كليك يشغّل ويطفي، والسهم › اللي جنبها يفتح قائمة صغيرة في نفس المكان: شبكات الواي فاي تتصل فيها وتكتب كلمة السر أو تقطعها، وسماعات البلوتوث المقترنة تتصل فيها أو تقطعها)، وكتم الصوت، وغيرها. والسهم › جنب شريط الصوت (أو مربع إعدادات الصوت) يطلّع السماعات وتختار وين يطلع الصوت، ونقطة الاتصال تشتغل وتطفي بضغطة. ارجع للمربعات بسهم الرجوع أو Esc. اضغط ⋯ تحت: على كل خيار تطلع − تشيله، وتحت \"أضف\" الخيارات الباقية بـ + تضيفها (عرض على شاشة، نقطة اتصال، الإضاءة الليلية، توفير البطارية، عدم الإزعاج، تصوير الشاشة، VPN، ولوحة ويندوز الأصلية…). اضغط ✓ لما تخلص.",
+                  "The sound, network and battery button on Wibn's taskbar opens Wibn's own panel instead of Windows', right next to the taskbar: under it when it's at the top, above it when it's at the bottom. On top the volume (click its icon to mute) and brightness (on laptops), below them tiles: Wi-Fi and Bluetooth (click turns them on or off, and the › next to them opens a small menu right there: Wi-Fi networks to connect to, with a password, or disconnect, and your paired Bluetooth headphones to connect or disconnect), mute, and more. The › next to the volume (or the sound settings tile) lists your speakers so you pick where the sound plays, and the mobile hotspot turns on and off with one click. Go back to the tiles with the back arrow or Esc. Press ⋯ at the bottom: each option gets a − that removes it, and under \"Add\" the rest have a + that adds them (cast, mobile hotspot, night light, battery saver, do not disturb, screen capture, VPN, Windows' own panel…). Press ✓ when you're done.",
+                  "كل اللي تحتاجه بضغطة، بالخيارات اللي أنت تختارها، وبنفس زجاج Wibn.",
+                  "Everything you need in one click, with the options you choose, in Wibn's glass.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(8, H - 26, 240, 20, Panel, 6, 0xC0);
+                      a.Rect(130, 18, 116, 88, Panel, 10, 0xE0);
+                      a.Rect(140, 28, 96, 6, Muted, 3, 0x90);
+                      for (int i = 0; i < 3; i++) a.Rect(140 + i * 34, 46, 28, 22, Apps[i], 5);
+                      for (int i = 0; i < 3; i++) a.Rect(140 + i * 34, 74, 28, 22, Panel, 5, 0x70);
+                      a.Text(226, 92, "⋯", 12, Ink, true);
                   }),
             });
 
@@ -265,6 +302,19 @@ namespace WinPlus
                       a.Icon(80, 78, Red, "d.zip");
                       a.Dashed(18, 14, 100, 110, Purple, 0x45);
                       a.Cursor(118, 124);
+                  }),
+                I("تثبيت الملفات على حجم واحد", "Keep every folder at one size",
+                  "ويندوز يحفظ حجم الأيقونات لكل مجلد لحاله، فلو كبّرت الأيقونات في مجلد تبقى باقي المجلدات مثل ما هي. شغّل \"تثبيت الملفات على حجم واحد\" من صفحة سطح المكتب، وبعدها أي حجم أو عرض تحطه في أي مجلد (أيقونات كبيرة، تفاصيل، أو Ctrl مع عجلة الماوس) يتطبق على كل المجلدات على طول: المفتوحة تتغير قدامك، وأي مجلد تفتحه بعدين يطلع بنفس الحجم. لما تشغّله، المجلد المفتوح هو اللي يحدد الحجم.",
+                  "Windows keeps the icon size of each folder on its own, so making the icons big in one folder leaves the rest as they were. Turn on \"Keep every folder at one size\" on the Desktop page, and from then on any size or view you set in any folder (large icons, details, or Ctrl + mouse wheel) goes to every folder right away: the open ones change in front of you, and any folder you open later shows at the same size. When you turn it on, the open folder sets the size.",
+                  "كل مجلداتك بنفس الشكل، بدل ما تغيّر الحجم مجلد مجلد.",
+                  "All your folders look the same, instead of changing the size folder by folder.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Window(14, 14, 110, 100, "A");
+                      a.Window(134, 14, 110, 100, "B");
+                      a.Icon(30, 44, Blue, "a.png");
+                      a.Icon(150, 44, Green, "b.mp4");
                   }),
                 I("مؤشر الماوس", "Mouse pointer",
                   "تغيّر لون مؤشر الماوس وحجمه. وأصغر حجم في ويندوز 32 بكسل، فلو تبي مؤشرك الخاص أصغر من كذا نزّل \"حجم المؤشر الخاص\" لين 25%.",
@@ -581,6 +631,136 @@ namespace WinPlus
                       a.File(180, 46, "MP4", Purple, 1.1);
                       a.Center(196, 112, "18 MB", 12, Green, true);
                       a.Key(112, 82, "C");
+                  }),
+            });
+
+        private static HelpPage StartMenuHelp() => new(L("قائمة ابدأ", "Start menu"),
+            L("قائمة ابدأ خاصة بـWibn بدل قائمة ويندوز.", "Wibn's own Start menu instead of Windows'."),
+            new[]
+            {
+                I("القائمة", "The menu",
+                  "تفتح بدل قائمة ويندوز. فوق خانة البحث: اكتب على طول وتطلع لك البرامج، وEnter يفتح أول نتيجة والأسهم تتنقل بينها، ولو ما لقيت برنامج تقدر تدوّر في الملفات. تحتها البرامج المثبتة، وتحتها كل البرامج من الألف للياء. وتحت اسمك، ومستكشف الملفات، وإعدادات ويندوز، والقفل، وزر التشغيل: اضغطه ويطلع منه لفوق عمود زجاجي فيه السكون وإعادة التشغيل وإيقاف التشغيل، ويصير الزر سهم يشيله.",
+                  "Opens instead of Windows' Start. A search box on top: just type and the apps show, Enter opens the first one and the arrows move between them; if no app matches you can search your files. Below it your pinned apps, then every app from A to Z. At the bottom your name, File Explorer, Windows Settings, lock, and the power button: click it and a glass column with sleep, restart and shut down comes up out of it, and the button turns into an arrow that puts it away.",
+                  "قائمة نظيفة وسريعة بدون إعلانات ولا مقترحات، بنفس زجاج Wibn ولونه.",
+                  "A clean, fast menu with no ads or suggestions, in Wibn's own glass and color.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(70, 8, 120, 112, Panel, 10);
+                      a.Rect(80, 16, 100, 12, Muted, 6, 0x60);
+                      for (int r = 0; r < 2; r++)
+                          for (int c = 0; c < 4; c++)
+                              a.Rect(86 + c * 24, 36 + r * 22, 14, 14, Apps[(r * 4 + c) % Apps.Length], 4);
+                      for (int i = 0; i < 3; i++)
+                      {
+                          a.Rect(84, 84 + i * 9, 7, 6, Apps[i + 3], 2);
+                          a.Rect(96, 85 + i * 9, 58, 4, Muted, 2);
+                      }
+                      a.Dot(84, 113, 8, Ink);
+                      a.Glyph(176, 113, "\uE7E8", 9, Ink);
+                      a.Taskbar(Apps, 2);
+                  }),
+                I("زر الويندوز", "The Windows key",
+                  "زر الويندوز وCtrl + Esc وزر ابدأ في التاسك بار يفتحونها، وضغطة ثانية تسكّرها. عشان زر الويندوز يشتغل حتى فوق البرامج اللي شغالة كمسؤول، اضغط \"فعّل زر الويندوز\" مرة وحدة ووافق على طلب المسؤول: يشتغل مساعد صغير كمسؤول شغله بس زر الويندوز، وWibn نفسه يظل برنامج عادي. ولو قفلت Wibn، زر الويندوز يرجع يفتح قائمة ويندوز على طول.",
+                  "The Windows key, Ctrl + Esc and the taskbar's Start button open it, and pressing again closes it. For the Windows key to work over apps running as administrator too, press \"Turn on the Windows key\" once and accept the admin prompt: a tiny helper runs as administrator just for the key, while Wibn itself stays a normal app. If you close Wibn, the Windows key opens Windows' Start again right away.",
+                  "تفتحها بنفس الطريقة اللي متعود عليها، وما يتغير شي لو Wibn مقفول.",
+                  "You open it the way you're used to, and nothing changes when Wibn is closed.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(40, 46, 46, 40, Panel, 8);
+                      a.Glyph(63, 66, "\uE782", 22, Blue);
+                      a.Arrow(96, 66, 140, 66, Ink);
+                      a.Rect(150, 22, 80, 92, Panel, 10);
+                      a.Rect(158, 30, 64, 9, Muted, 5, 0x60);
+                      for (int c = 0; c < 3; c++) a.Rect(162 + c * 20, 48, 12, 12, Apps[c], 3);
+                  }),
+                I("التثبيت والكليك يمين", "Pinning and right-click",
+                  "كليك يمين على أي برنامج: ملفاته الأخيرة، ثبّته في ابدأ أو شيله، انقله لأول المثبتة، ثبّته في تاسك بار Wibn، شغّله كمسؤول، افتح مكان ملفه، خصائصه، أو احذفه. واضغط على أي حرف في \"كل البرامج\" وتطلع لك الحروف، تختار واحد وتنتقل له.",
+                  "Right-click any app: its recent files, pin it to Start or unpin it, move it to the front of the pinned ones, pin it to Wibn's taskbar, run it as administrator, open its file's location, its properties, or uninstall it. Click any letter in \"All apps\" and the letters show: pick one to jump to it.",
+                  "البرامج اللي تستخدمها كل يوم تكون أول شي تشوفه، وتوصل لأي برنامج بضغطتين.",
+                  "The apps you use every day are the first thing you see, and any app is two clicks away.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(40, 20, 110, 100, Panel, 10);
+                      for (int i = 0; i < 4; i++)
+                      {
+                          a.Rect(50, 32 + i * 20, 12, 12, Apps[i], 3);
+                          a.Rect(68, 35 + i * 20, 60, 5, Muted, 2);
+                      }
+                      a.Rect(120, 46, 100, 62, Panel, 6, 255, Ink, 0.5);
+                      a.Glyph(132, 58, "\uE718", 10, Ink);
+                      a.Rect(142, 56, 64, 5, Ink, 2);
+                      a.Glyph(132, 76, "\uE7EF", 10, Ink);
+                      a.Rect(142, 74, 54, 5, Muted, 2);
+                      a.Glyph(132, 94, "\uE74D", 10, Red);
+                      a.Rect(142, 92, 48, 5, Muted, 2);
+                      a.Cursor(124, 40);
+                  }),
+            });
+
+        private static HelpPage UninstallHelp() => new(L("حذف البرامج", "Uninstall programs"),
+            L("كل البرامج اللي على جهازك في مكان واحد، وتحذف أي واحد منها.", "Every program on your PC in one place, and remove any of them."),
+            new[]
+            {
+                I("البرامج المثبتة", "Installed programs",
+                  "كل برنامج مثبت مع ناشره وإصداره وحجمه. اكتب في خانة البحث عشان تلقاه بسرعة، واضغط \"حذف\" ويفتح برنامج الحذف حقه، مثل لوحة التحكم. لما يخلص يختفي من القائمة لحاله.",
+                  "Every installed program with its publisher, version and size. Type in the search box to find one fast, press \"Remove\" and its own uninstaller opens, just like Control Panel. When it's done it leaves the list by itself.",
+                  "أسرع من الإعدادات ولوحة التحكم، وكله في نفس البرنامج.",
+                  "Faster than Settings and Control Panel, and all in the same app.",
+                  a =>
+                  {
+                      a.Screen();
+                      for (int i = 0; i < 3; i++)
+                      {
+                          a.Rect(30, 18 + i * 34, 200, 28, Panel, 6);
+                          a.Rect(38, 24 + i * 34, 16, 16, Apps[i], 4);
+                          a.Rect(62, 28 + i * 34, 80, 6, Muted, 3);
+                          a.Rect(184, 23 + i * 34, 38, 18, Red, 5);
+                      }
+                  }),
+                I("برامج ويندوز المدمجة", "Windows' built-in apps",
+                  "البرامج اللي تجي مع ويندوز (مثل Xbox و Clipchamp والطقس والأخبار وSolitaire) وبرامج المتجر، تنحذف لحسابك بضغطة بدون صلاحية المسؤول. وتقدر ترجّع أي واحد منها من المتجر. والبرامج اللي حذفها يخرب ويندوز (أجزاء ويندوز نفسه، المتجر، الحماية، لغة الجهاز، التعريفات، وVisual C++ و.NET) عليها 🔒 محمي وما تنحذف، ومكتوب تحت اسمها السبب. ولو لازم تحذف واحد منها، اضغط Ctrl + Shift + U في الصفحة: يطلع لك تحذير، ولو أكّدت تنفك الحماية لين تطلع من الصفحة أو تضغط \"رجّع الحماية\".",
+                  "The apps that come with Windows (like Xbox, Clipchamp, Weather, News and Solitaire) and Store apps are removed for your account in one click, without admin rights. You can get any of them back from the Store. The ones whose removal would break Windows (parts of Windows itself, the Store, security, the PC's language, drivers, Visual C++ and .NET) are marked 🔒 Protected and can't be removed; the reason shows under the name. If you really must remove one, press Ctrl + Shift + U on the page: you get a warning, and if you confirm, protection is off until you leave the page or press \"Lock again\".",
+                  "تنظّف قائمة ابدأ من برامج ما تستخدمها وما تقدر تحذفها من الإعدادات.",
+                  "Clear Start of apps you never use and Settings won't let you remove.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Window(40, 14, 180, 100, "Start");
+                      for (int i = 0; i < 4; i++) a.Rect(56 + i * 40, 44, 26, 26, Apps[i], 6);
+                      a.Glyph(155, 57, "", 22, Red);
+                  }),
+                I("حذف إيدج", "Remove Edge",
+                  "ويندوز ما يخليك تحذف Microsoft Edge. هنا تضغط \"احذف إيدج\" ويحذفه، ويمنع تحديثات ويندوز ترجّعه. WebView2 يبقى لأن برامج كثيرة تحتاجه. تأكد قبلها إن عندك متصفح ثاني وإن مفضلتك وباسورداتك منقولة. ولو بغيته بعدين، اضغط \"اسمح برجوعه\" ويفتح لك صفحة تحميله. يطلب موافقة المسؤول.",
+                  "Windows won't let you remove Microsoft Edge. Here you press \"Remove Edge\" and it's gone, and Windows Update can't bring it back. WebView2 stays, since many apps need it. Make sure you have another browser and your favorites and passwords are moved first. If you want it later, press \"Allow it back\" and its download page opens. Asks for admin rights.",
+                  "متصفح ما تستخدمه يشتغل في الخلفية وياخذ رام ومساحة ويفتح نفسه بدل متصفحك.",
+                  "A browser you don't use runs in the background, takes memory and space, and opens itself instead of your browser.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Glyph(90, 64, "", 44, Blue);
+                      a.Arrow(130, 64, 170, 64, Ink);
+                      a.Glyph(200, 64, "", 34, Red);
+                  }),
+            });
+
+        private static HelpPage AudioVideo() => new(L("صورة على صوت", "Picture on audio"),
+            L("تحط صورة على ملف صوت ويصير مقطع.", "Put a picture on a sound file and get a video."),
+            new[]
+            {
+                I("صوت + صورة = مقطع", "Sound + picture = video",
+                  "اختر ملف الصوت (MP3 أو WAV أو M4A أو غيرها) والصورة، أو اسحبهم على الصفحة، واضغط \"سوّ المقطع\". يطلع لك مقطع MP4 بنفس اسم الصوت وجنبه، والصورة تبان طول المقطع. الملفات الأصلية ما تتغير. يحتاج FFmpeg.",
+                  "Pick the sound (MP3, WAV, M4A or others) and the picture, or drag them onto the page, and press \"Make video\". You get an MP4 with the sound's name, next to it, showing the picture the whole time. The original files don't change. Needs FFmpeg.",
+                  "يوتيوب وانستا والواتس ما يقبلون ملف صوت لحاله. هنا تحوله مقطع بضغطة، وحجمه صغير لأن الصورة ثابتة.",
+                  "YouTube, Instagram and WhatsApp statuses don't take a bare sound file. Here it becomes a video in one click, and a small one, since the picture doesn't move.",
+                  a =>
+                  {
+                      a.File(20, 20, "MP3", Orange);
+                      a.File(20, 70, "JPG", Blue);
+                      a.Arrow(70, 64, 130, 64, Ink);
+                      a.File(170, 40, "MP4", Purple, 1.5);
                   }),
             });
 
@@ -941,8 +1121,8 @@ namespace WinPlus
                       for (int i = 0; i < 3; i++) a.Icon(82 + i * 38, 80, Apps[i]);
                   }),
                 I("ترتيب الأنواع في قائمة سطح المكتب", "Arranging the kinds in the desktop panel",
-                  "قائمة سطح المكتب تقسّم ملفاتك لأقسام: برامج، ألعاب، مجلدات، ملفات، وكل قسم بعنوانه. اضغط زر الترتيب فوق (جنب الدبوس) ويطلع لك الأقسام، اسحب أي واحد لفوق أو لتحت وحطه بالترتيب اللي تبيه، والقائمة تعرض الأقسام بهالترتيب على طول وتتذكره. اختصارات ألعاب ستيم وإيبك وغيرها تنحسب ألعاب، واختصار المجلد ينحسب مجلد. ولو انحسب شي غلط (مثل لعبة متثبتة بمجلد خاص)، كليك يمين عليه ← \"تصنيف كـ…\" واختر لعبة أو برنامج أو ملف، وينتقل لقسمه على طول ويتذكره Wibn.",
-                  "The desktop panel splits your files into sections: programs, games, folders, files, each under its own title. Click the arrange button at the top (by the pin) to see the sections; drag any of them up or down into the order you want, and the panel shows them in that order right away and remembers it. Shortcuts to Steam, Epic and other games count as games, and a shortcut to a folder counts as a folder. If something lands in the wrong section (like a game installed in a folder of its own), right-click it → \"Classify as…\" and pick game, program or file: it moves to that section right away and Wibn remembers it.",
+                  "قائمة سطح المكتب تقسّم ملفاتك لأقسام: برامج، ألعاب، مجلدات، ملفات، وكل قسم بعنوانه. اضغط زر الترتيب فوق (جنب الدبوس) ويطلع لك الأقسام، اسحب أي واحد لفوق أو لتحت وحطه بالترتيب اللي تبيه، والقائمة تعرض الأقسام بهالترتيب على طول وتتذكره. اختصارات ألعاب ستيم وإيبك وغيرها تنحسب ألعاب، واختصار المجلد ينحسب مجلد. ولو انحسب شي غلط (مثل لعبة متثبتة بمجلد خاص)، كليك يمين عليه ← \"تصنيف كـ…\" واختر لعبة أو برنامج أو ملف، وينتقل لقسمه على طول ويتذكره Wibn. وتقدر تثبّت أي شي فوق: كليك يمين عليه ← \"ثبّته فوق\"، ويطلع في قسم \"المثبتة\" أعلى القائمة قبل كل الأقسام (ونفس الخيار يشيله). وجنب عنوان كل قسم (حتى المثبتة) مثلث: اضغطه أو اضغط العنوان ويختفي اللي تحته، واضغطه مرة ثانية ويرجع، وWibn يتذكر. لما تدوّر، كل الأقسام تنفتح.",
+                  "The desktop panel splits your files into sections: programs, games, folders, files, each under its own title. Click the arrange button at the top (by the pin) to see the sections; drag any of them up or down into the order you want, and the panel shows them in that order right away and remembers it. Shortcuts to Steam, Epic and other games count as games, and a shortcut to a folder counts as a folder. If something lands in the wrong section (like a game installed in a folder of its own), right-click it → \"Classify as…\" and pick game, program or file: it moves to that section right away and Wibn remembers it. You can also pin anything on top: right-click it → \"Pin\", and it shows in a \"Pinned\" section above all the others (the same option unpins it). Every section's title (Pinned too) has a triangle: click it or the title to hide what's under it, and again to bring it back; Wibn remembers. While you search, every section is open.",
                   "تلقى اللي تبيه أول شي: ألعابك فوق لو أنت تلعب، أو برامج الشغل لو تشتغل.",
                   "What you want comes first: your games on top if you play, your work apps if you work.",
                   a =>
@@ -973,6 +1153,17 @@ namespace WinPlus
                       a.Rect(50, 36, 160, 78, Colors.White, 18, 0x30, Colors.White);
                       a.Center(130, 75, "Liquid Glass", 14, Ink, true);
                   }),
+                I("النور حول الماوس", "Light around the mouse",
+                  "لما تمرّر الماوس على أي زجاج (التاسك بار، القوائم، الويدجتات) يطلع نور ناعم تحته ويكبّر اللي وراه شوي ويلحق الماوس. لو ما تبيه طفّ \"النور حول الماوس\" في صفحة Liquid Glass، ويبقى الزجاج ثابت بلمعة إطاره بس.",
+                  "When the mouse moves over any glass (the taskbar, menus, widgets) a soft light shows under it, magnifies what's behind a little, and follows the mouse. If you don't want it, turn off \"Light around the mouse\" on the Liquid Glass page; the glass stays still with only its rim shine.",
+                  "زجاج يتفاعل معك، أو هادي تمامًا لو تحب.",
+                  "Glass that reacts to you, or perfectly calm if you prefer.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(40, 36, 180, 70, Colors.White, 18, 0x30, Colors.White);
+                      a.Dot(150, 70, 26, Colors.White, 0xA0);
+                  }),
             });
 
         private static HelpPage Animations() => new(L("الحركات", "Animations"),
@@ -993,8 +1184,8 @@ namespace WinPlus
                       a.Arrow(250, 24, 250, 110, Ink, 1.5);
                   }),
                 I("حركة تصغير النوافذ", "Minimize animation",
-                  "من صفحة الحركات ← حركة التصغير اختر كيف تختفي أي نافذة لما تصغّرها: جيني (مثل الماك: النافذة تنثني وتنسحب لأيقونتها في التاسك بار)، أو تصغر للأيقونة، أو تلاشي، أو تطيح لتحت، أو تبعد وتختفي. وتختار مدتها، و\"جرّبها على نافذة Wibn\" يصغّر نافذة Wibn عشان تشوفها. لو تاسك بار Wibn شغّال تروح النافذة لأيقونتها بالضبط، وإلا تروح للتاسك بار تحتها. Wibn يطفي حركة ويندوز للتصغير والتكبير وتبقى حركات Wibn بس، ولما تسكّر Wibn ترجع حركة ويندوز. لما ترجّع النافذة من التاسك بار تطلع على طول بدون حركة.",
-                  "On the Animations page → Minimize animation, pick how any window goes away when you minimize it: genie (like the Mac: the window bends and is pulled into its taskbar icon), shrink into the icon, fade, fall down, or zoom away. Pick how long it takes; \"Try it on Wibn's window\" minimizes Wibn's window so you can see it. With Wibn's taskbar on, the window goes right into its icon; otherwise into the taskbar below it. Wibn turns off Windows' own minimize and maximize animation so only Wibn's play; close Wibn and Windows' animation comes back. Restoring a window from the taskbar shows it at once, with no animation.",
+                  "من صفحة الحركات ← حركة التصغير اختر كيف تختفي أي نافذة لما تصغّرها. بشكل تلقائي تكون \"الافتراضي (حق ويندوز)\": حركة ويندوز العادية وWibn ما يغيّر شي. أو اختر: جيني (مثل الماك: النافذة تنثني وتنسحب لأيقونتها في التاسك بار)، أو تصغر للأيقونة، أو تلاشي، أو تطيح لتحت، أو تبعد وتختفي. وتختار مدتها، و\"جرّبها على نافذة Wibn\" يصغّر نافذة Wibn عشان تشوفها. لو تاسك بار Wibn شغّال تروح النافذة لأيقونتها بالضبط، وإلا تروح للتاسك بار تحتها. لو اخترت حركة من حركات Wibn، Wibn يطفي حركة ويندوز للتصغير والتكبير وتبقى حركات Wibn بس، ولما تسكّر Wibn ترجع حركة ويندوز. لما ترجّع النافذة من التاسك بار تطلع على طول بدون حركة.",
+                  "On the Animations page → Minimize animation, pick how any window goes away when you minimize it. By default it's \"Default (Windows)\": Windows' normal animation, and Wibn changes nothing. Or pick: genie (like the Mac: the window bends and is pulled into its taskbar icon), shrink into the icon, fade, fall down, or zoom away. Pick how long it takes; \"Try it on Wibn's window\" minimizes Wibn's window so you can see it. With Wibn's taskbar on, the window goes right into its icon; otherwise into the taskbar below it. With one of Wibn's animations picked, Wibn turns off Windows' own minimize and maximize animation so only Wibn's play; close Wibn and Windows' animation comes back. Restoring a window from the taskbar shows it at once, with no animation.",
                   "نوافذك تختفي بحركة حلوة مثل الماك.",
                   "Your windows go away with a nice Mac-like animation.",
                   a =>
@@ -1016,6 +1207,74 @@ namespace WinPlus
                       a.Rect(60, 30, 140, 90, Panel, 12, 0xE8);
                       a.Rect(80, 44, 100, 62, Panel, 10, 0x60);
                       a.Center(130, 75, "0.17s", 13, Ink, true);
+                  }),
+            });
+
+        private static HelpPage DiscordHelp() => new(L("إضافات ديسكورد", "Discord add-ons"),
+            L("إضافات لبرنامج ديسكورد على الكمبيوتر، كل وحدة بضغطة زر.", "Add-ons for the Discord desktop app, each one a single click."),
+            new[]
+            {
+                I("إيموجي آيفون", "Apple emojis",
+                  "اضغط \"أضف\" وديسكورد يتسكّر ويفتح من جديد، وكل الإيموجي فيه تصير إيموجي الآيفون: في الرسايل وإنت تكتب، والرياكشن، وقائمة الإيموجي (حتى مع لون البشرة)، والحالات والبروفايلات. اضغط \"شيل\" ويرجع ديسكورد مثل ما كان. الإضافة شغالة على ديسكورد العادي وPTB وCanary، وتبقى بعد تحديثات ديسكورد. لو كنت مركّب Vencord من قبل، إعداداته وإضافاته تبقى مثل ما هي، ولما تشيل الإضافة يرجع لك Vencord حقك.",
+                  "Press \"Add\" and Discord closes and opens again with every emoji turned into Apple's: in messages and while you type, reactions, the emoji picker (skin tones too), statuses and profiles. Press \"Remove\" and Discord is back as it was. It works on Discord, PTB and Canary, and stays after Discord updates. If you already had Vencord, its settings and plugins stay as they are, and removing the add-on gives you your Vencord back.",
+                  "إيموجي الآيفون أوضح وأحلى، وتشوف الإيموجي مثل ما يشوفها أصحابك على الجوال.",
+                  "Apple's emojis are clearer and nicer, and you see emojis just like your friends see them on their phones.",
+                  a =>
+                  {
+                      a.Window(20, 14, 220, 122, "Discord");
+                      a.Rect(34, 44, 120, 22, Panel, 8);
+                      a.Rect(34, 74, 90, 22, Panel, 8);
+                      a.Center(58, 112, "\U0001F600", 22);
+                      a.Arrow(80, 112, 128, 112, Ink);
+                      a.Rect(140, 98, 34, 28, Blue, 8, 0x50, Blue, 2);
+                      a.Center(157, 112, "\U0001F600", 22);
+                      a.Rect(184, 102, 44, 20, Blue, 6);
+                      a.Center(206, 112, L("أضف", "Add"), 10, Ink, true);
+                  }),
+                I("لون ديسكورد، رفع الصوت، منع التتبّع", "Discord color, volume booster, block tracking",
+                  "\"لون ديسكورد\" يلوّن ديسكورد كله باللون اللي تختاره من زر \"اللون\" (يطلع بعد ما تضيفها). \"رفع الصوت\" يخلي شريط صوت أي شخص أو ستريم يوصل لضعف الحد العادي: كليك يمين على الشخص في الكول وارفع صوته. \"منع التتبّع\" يوقف تتبّع ديسكورد لاستخدامك وتقارير الأعطال اللي يرسلها عنك. كل وحدة تنضاف وتنشال لحالها.",
+                  "\"Discord color\" colors all of Discord with the color you pick with the \"Color\" button (it shows once it's added). \"Volume booster\" lets anyone's or any stream's volume slider go up to twice the usual limit: right-click the person in the call and turn them up. \"Block tracking\" stops Discord tracking how you use it and the crash reports it sends about you. Each one is added and removed on its own.",
+                  "ديسكورد على ذوقك، وأصوات أصحابك الواطية تسمعها زين، وخصوصية أكثر.",
+                  "Discord to your taste, quiet friends you can hear well, and more privacy.",
+                  a =>
+                  {
+                      a.Window(20, 14, 220, 122, "Discord", Purple);
+                      a.Slider(40, 60, 180, 0.85, Blue);
+                      a.Glyph(130, 100, "", 24, Ink);
+                  }),
+                I("دايم آخر نسخة", "Always the latest version",
+                  "قبل ما تنضاف أي إضافة، Wibn يتأكد إن Vencord اللي عندك آخر نسخة، ولو فيه أحدث ينزّلها أول وبعدين يضيف. وبعد ما يشتغل Wibn بشوي يسوي نفس الشي لحاله، وديسكورد ياخذ النسخة الجديدة أول ما ينفتح.",
+                  "Before any add-on goes in, Wibn checks that your Vencord is the latest version, and if there's a newer one it downloads it first, then adds it. A little after Wibn starts it does the same by itself, and Discord takes the new version the next time it opens.",
+                  "تحديثات ديسكورد ما تخرّب الإضافات، وما تحتاج تسوي شي.",
+                  "Discord's updates don't break the add-ons, and you don't have to do a thing.",
+                  a =>
+                  {
+                      a.Glyph(80, 70, "", 40, Blue);
+                      a.Arrow(110, 70, 160, 70, Ink);
+                      a.Glyph(190, 70, "", 36, Green);
+                  }),
+                I("خفّف رام ديسكورد", "Lighter Discord memory",
+                  "ديسكورد (وDorion) يمسكون تقريبًا قيقا رام، وأغلبها أشياء استخدمها مرة وما يحتاجها الحين. لما يكون مو قدامك دقيقة، Wibn كل دقيقتين يرجّع لويندوز الرام اللي ما يستخدمها، واللي يحتاجه يرجع له لحاله وإنت تستخدمه. ولما يكون قدامك ما يلمسه أبد، عشان ما يتقطع وإنت تستخدمه.",
+                  "Discord (and Dorion) hold about a gigabyte of memory, most of it things they used once and don't need now. Once it hasn't been in front for a minute, every two minutes Wibn gives Windows back the memory it isn't using; what it needs comes back by itself as you use it. While it's in front it's never touched, so it never stutters while you use it.",
+                  "الرام اللي كانت رايحة على ديسكورد وهو بالخلفية تصير للعبة أو البرامج اللي قدامك.",
+                  "The memory Discord held in the background goes to the game or the apps in front of you.",
+                  a =>
+                  {
+                      a.Bar(30, 50, 200, 0.9, Red, 12);
+                      a.Arrow(130, 66, 130, 88, Ink);
+                      a.Bar(30, 100, 200, 0.3, Green, 12);
+                  }),
+                I("Dorion: ديسكورد خفيف", "Dorion: a light Discord",
+                  "اضغط \"ثبّت\" وWibn ينزّل آخر نسخة من Dorion (ديسكورد مبني على Rust بدل Electron، حجمه تقريبًا 8 ميقا) ويحطه في قائمة ابدأ ويفتحه. سجّل دخولك فيه مرة وخلاص. كل ما تضغط \"افتح\" يتأكد أول إذا فيه نسخة أحدث وينزّلها. ديسكورد العادي يبقى مثل ما هو، وتقدر تستخدم أي واحد منهم. والإضافات اللي فوق (إيموجي آيفون وغيرها) تنتقل له لحالها بنفس إعداداتها.",
+                  "Press \"Install\" and Wibn downloads the latest Dorion (Discord built on Rust instead of Electron, about 8 MB), puts it in the Start menu and opens it. Sign in to it once and that's it. Every time you press \"Open\" it first checks for a newer version and downloads it. The regular Discord stays as it is, and you can use either one. The add-ons above (Apple emojis and the rest) go to it by themselves, with the same settings.",
+                  "ديسكورد العادي يحمل متصفح كامل معه ويستهلك رام كثير. Dorion يستخدم المتصفح اللي في ويندوز أصلًا، فيصير أخف وأسرع خصوصًا على الأجهزة الضعيفة.",
+                  "The regular Discord carries a whole browser with it and uses a lot of memory. Dorion uses the browser already in Windows, so it's lighter and faster, especially on weaker PCs.",
+                  a =>
+                  {
+                      a.Bar(30, 50, 200, 0.9, Red, 12);
+                      a.Text(30, 32, "Discord", 11, Muted);
+                      a.Bar(30, 100, 200, 0.25, Green, 12);
+                      a.Text(30, 82, "Dorion", 11, Muted);
                   }),
             });
 
@@ -1082,6 +1341,21 @@ namespace WinPlus
                       a.Rect(178, 30, 36, 8, Muted, 3, 0x90);
                       a.Rect(52, 50, 120, 8, Ink, 3, 0xC0);
                       a.Rect(52, 66, 90, 6, Muted, 3, 0x90);
+                  }),
+                I("تحويل التاريخ هجري وميلادي", "Hijri / Gregorian date conversion",
+                  "حدد أي تاريخ بأي برنامج (المتصفح، الوورد، المفكرة…) أو بس حط الماوس عليه، واضغط الاختصار (Ctrl + Alt + H من البداية، وتغيّره من الإعدادات العامة). يطلع تحت الماوس مربع زجاجي فيه التاريخ بالتقويم الثاني مع اسم اليوم. لو رقمين (مثل 15/9) معناته اليوم والشهر من السنة الحالية، ويطلع لك التحويلين: من هجري لميلادي ومن ميلادي لهجري. لو ثلاثة أرقام (مثل 15/9/1447 أو 2026/03/05) السنة تحدد التقويم: سنة مثل 1447 هجري، وسنة مثل 2026 ميلادي، ولو كتبت بعده هـ أو م يمشي عليها. اضغط على النتيجة وتنسخ بنفس شكل التاريخ. يتسكر المربع بـ Esc أو بضغطة برا. الهجري على تقويم أم القرى. بعض البرامج ما تسمح بقراية الكتابة اللي فيها، وفيها يقول لك ما لقى تاريخ، وكذلك البرامج اللي تشتغل كمسؤول. تطفيه بزر X جنب الاختصار.",
+                  "Select any date in any app (the browser, Word, Notepad…) or just put the mouse on it, and press the shortcut (Ctrl + Alt + H at first; change it on the General page). A glass box under the mouse shows the date in the other calendar, with the weekday. Two numbers (like 15/9) are the day and month of this year, and you get both ways: Hijri to Gregorian and Gregorian to Hijri. Three numbers (like 15/9/1447 or 2026/03/05): the year tells the calendar, a year like 1447 is Hijri and one like 2026 is Gregorian, and هـ / AH or م / AD after it decides. Click the result to copy it in the same form as the date. Esc or a click outside closes the box. Hijri dates use the Umm al-Qura calendar. Some apps don't let their text be read and you're told no date was found, the same for apps run as admin. Turn it off with the X beside the shortcut.",
+                  "تعرف موعد هجري كم يوافق بالميلادي (أو العكس) بدون ما تفتح موقع أو تطبيق.",
+                  "Find what a Hijri date is in Gregorian (or the other way) without opening a site or an app.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(60, 30, 140, 40, Panel, 10, 0xE0);
+                      a.Rect(72, 40, 70, 6, Muted, 3, 0x90);
+                      a.Rect(72, 52, 110, 8, Ink, 3, 0xC0);
+                      a.Rect(110, 78, 90, 44, Panel, 6, 0xC0);
+                      a.Rect(118, 86, 60, 6, Muted, 3, 0x90);
+                      a.Rect(118, 98, 50, 6, Muted, 3, 0x90);
                   }),
                 I("المفضلة والإخفاء في القائمة", "Favorites and hiding in the menu",
                   "اضغط كليك يمين على أي صفحة في القائمة الجانبية، أو على أي خيار داخل الصفحات: \"إضافة للمفضلة\" يحط له اختصار فوق في القائمة الجانبية تحت \"خيارات مفضلة\" ويبقى بمكانه الأصلي بعد (الخيار يفتح صفحته ويوريك مكانه)، و\"إخفاء\" يشيله. ترجّع المخفية من كليك يمين ← \"الخيارات المخفية\". واضغط على اسم أي تصنيف (أو السهم جنبه) عشان تطوي صفحاته أو تفتحها.",

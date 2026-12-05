@@ -589,7 +589,7 @@ namespace WinPlus
         }
 
         /// <summary>A shortcut's target as a full path, lower case ("{known folder}\..." resolved; a shell name like "File Explorer" gives null).</summary>
-        private static string? PlainPath(string? target)
+        internal static string? PlainPath(string? target)
         {
             if (string.IsNullOrEmpty(target)) return null;
             if (target.StartsWith("{")) return AumidPath(target);
@@ -600,7 +600,7 @@ namespace WinPlus
         /// Normal programs in Start have their path as app id, sometimes with a known folder in front
         /// ("{6D809377-…}\Google\Chrome\Application\chrome.exe"): the program's full path, lower case.
         /// </summary>
-        private static string? AumidPath(string? aumid)
+        internal static string? AumidPath(string? aumid)
         {
             if (string.IsNullOrEmpty(aumid) || !aumid.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
             try
@@ -790,7 +790,14 @@ namespace WinPlus
                 for (int i = 0; i < 25 && CustomTaskbar.IsStartOrSearch(GetForegroundWindow()); i++)
                     System.Threading.Thread.Sleep(10);
             }
-            if (IsIconic(h)) { GlassCalm.Now(); ShowWindow(h, SW_RESTORE); }
+            if (IsIconic(h))
+            {
+                GlassCalm.Now();
+                ShowWindow(h, SW_RESTORE);
+                // An app running as administrator: Windows refuses that to Wibn (it isn't one), but lets
+                // Alt+Tab's own way through, and that brings it back to the front as well.
+                if (IsIconic(h)) { SwitchToThisWindow(h, true); return; }
+            }
             // Above every window right away, even if Windows refuses to give it the keyboard
             // (a short "always on top" and back; skipped for windows that are on top by themselves).
             bool topmost = ((long)GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
@@ -861,7 +868,11 @@ namespace WinPlus
         }
 
         /// <summary>The icon in white and a little see-through (the "white icons" look); bright parts stay brighter.</summary>
-        public static ImageSource? Whiten(ImageSource? src)
+        public static ImageSource? Whiten(ImageSource? src) => Tint(src, Colors.White);
+
+        /// <summary>The icon in one color (its shape and shading kept, by how light each part was): "white icons" in
+        /// the text color chosen for the bars.</summary>
+        public static ImageSource? Tint(ImageSource? src, Color color)
         {
             if (src is not BitmapSource b) return src;
             try
@@ -875,7 +886,7 @@ namespace WinPlus
                     int a = px[i + 3];
                     if (a == 0) continue;
                     double lum = (0.114 * px[i] + 0.587 * px[i + 1] + 0.299 * px[i + 2]) / 255.0;
-                    px[i] = px[i + 1] = px[i + 2] = 255;
+                    px[i] = color.B; px[i + 1] = color.G; px[i + 2] = color.R;
                     px[i + 3] = (byte)Math.Round(a * (0.5 + 0.5 * lum) * 0.88);
                 }
                 var o = BitmapSource.Create(w, hgt, b.DpiX > 0 ? b.DpiX : 96, b.DpiY > 0 ? b.DpiY : 96, PixelFormats.Bgra32, null, px, stride);
@@ -885,17 +896,42 @@ namespace WinPlus
             catch { return src; }
         }
 
-        /// <summary>Brings all these windows up (restoring the minimized ones), the first one in front.</summary>
+        /// <summary>Brings all these windows up over every other app's (restoring the minimized ones), the first one in front.</summary>
         public static void ShowAll(List<IntPtr> windows)
         {
             if (windows.Count == 0) return;
+            GlassCalm.Now();
             for (int i = windows.Count - 1; i >= 1; i--)
             {
                 var h = windows[i];
-                if (IsIconic(h)) ShowWindow(h, SW_SHOWNOACTIVATE);
-                SetWindowPosApps(h, IntPtr.Zero /* TOP */, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 /* NOSIZE, NOMOVE, NOACTIVATE */);
+                if (IsIconic(h) && !ShowWindow(h, SW_SHOWNOACTIVATE) && IsIconic(h))
+                    PostMessage(h, WM_SYSCOMMAND, (IntPtr)SC_RESTORE, IntPtr.Zero);   // an administrator's window
+                // A plain "to the top" is refused to Wibn for another app's window that isn't in front (it stayed
+                // behind the others): a short "always on top" and back, as for the one that gets the keyboard.
+                if (((long)GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) continue;
+                SetWindowPosApps(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_RAISE);
+                SetWindowPosApps(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_RAISE);
             }
             Activate(windows[0]);
+        }
+
+        /// <summary>
+        /// Are these windows all up, over every other app's window (none minimized, and the top windows on the
+        /// screen are theirs)? Then a click on their button minimizes them; otherwise it brings them all up.
+        /// </summary>
+        public static bool AllOnTop(List<IntPtr> windows)
+        {
+            if (windows.Count == 0 || windows.Any(IsIconic)) return false;
+            var mine = new HashSet<IntPtr>(windows);
+            int seen = 0;
+            bool onTop = true;
+            EnumWindows((h, _) =>   // top to bottom
+            {
+                if (!Shows(h) || IsIconic(h) || ((long)GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) return true;
+                if (!mine.Contains(h)) { onTop = false; return false; }   // another app's window above one of them
+                return ++seen < mine.Count;
+            }, IntPtr.Zero);
+            return onTop;
         }
 
         public static void Minimize(IntPtr h) { GlassCalm.Now(); PostMessage(h, WM_SYSCOMMAND, (IntPtr)SC_MINIMIZE, IntPtr.Zero); }
@@ -957,7 +993,7 @@ namespace WinPlus
             catch { return null; }
         }
 
-        private static ImageSource? ShellImage(string path, int size)
+        internal static ImageSource? ShellImage(string path, int size)
         {
             var iid = typeof(IShellItemImageFactory).GUID;
             if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out IShellItemImageFactory factory) != 0 || factory == null) return null;
@@ -1047,7 +1083,7 @@ namespace WinPlus
             catch { return null; }
         }
 
-        private static (string? Target, string? Aumid) LinkInfo(string lnk)
+        internal static (string? Target, string? Aumid) LinkInfo(string lnk)
         {
             try
             {
@@ -1085,7 +1121,7 @@ namespace WinPlus
         private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
         private const int SW_RESTORE = 9;
         private const uint WM_SYSCOMMAND = 0x0112, WM_GETICON = 0x007F;
-        private const int SC_MINIMIZE = 0xF020, SC_CLOSE = 0xF060;
+        private const int SC_MINIMIZE = 0xF020, SC_CLOSE = 0xF060, SC_RESTORE = 0xF120;
         private const int ICON_BIG = 1, GCLP_HICON = -14;
         private const uint SMTO_ABORTIFHUNG = 2;
         private const uint KEYEVENTF_KEYUP = 2;

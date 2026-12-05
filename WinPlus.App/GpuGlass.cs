@@ -19,6 +19,10 @@ namespace WinPlus
         public struct Look
         {
             public float Radius, Bezel, Bend, Dispersion, Sigma, TintR, TintG, TintB, TintA, Rim, Scale;
+            public float Spot;   // the light under the mouse: its size in pixels (0 = from the glass's size)
+            public float RimSpot;   // the edge's light near the mouse, 0–1 (as strong as the taskbar's everywhere)
+            public float FaceLight;   // the light on the glass itself under the mouse (not the edges'), 0–1
+            public float Reach;   // how far out the edge shows what's beside it, pixels
         }
 
         private static bool _tried, _off;
@@ -35,6 +39,13 @@ namespace WinPlus
         private static delegate* unmanaged<IntPtr, float, float, int, void> _setPointer;
         private static delegate* unmanaged<char*, int, int> _lastError;
         private static delegate* unmanaged<IntPtr, int, int, int, int, int, void> _slide;
+        private static delegate* unmanaged<IntPtr, int, int, int, int, void> _resize;
+
+        /// <summary>Can a glass take a new size without being made again (see <see cref="Resize"/>)?</summary>
+        public static bool CanResize => _lib != IntPtr.Zero && _resize != null;
+
+        /// <summary>A new size and place in its window (pixels); it stays on the screen meanwhile.</summary>
+        public static void Resize(IntPtr g, int offX, int offY, int w, int h) { if (CanResize && g != IntPtr.Zero) _resize(g, offX, offY, w, h); }
 
         /// <summary>Can it slide a window with its glass (see <see cref="Slide"/>)?</summary>
         public static bool CanSlide => _lib != IntPtr.Zero && _slide != null;
@@ -129,6 +140,7 @@ namespace WinPlus
                 _setPointer = (delegate* unmanaged<IntPtr, float, float, int, void>)F("wg_set_pointer");
                 _lastError = (delegate* unmanaged<char*, int, int>)F("wg_last_error");
                 if (NativeLibrary.TryGetExport(lib, "wg_slide", out var slide)) _slide = (delegate* unmanaged<IntPtr, int, int, int, int, int, void>)slide;
+                if (NativeLibrary.TryGetExport(lib, "wg_resize", out var resize)) _resize = (delegate* unmanaged<IntPtr, int, int, int, int, void>)resize;
                 _lib = lib;
             }
             catch (Exception ex)

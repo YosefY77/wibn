@@ -736,6 +736,22 @@ namespace WinPlus
                 try { Add(ib.GridRect); } catch { }
             }
 
+            // No floating taskbar to follow (e.g. a full one split into pieces, with the clock's and the extra bars
+            // floating along the top): the columns span the bars along the top and bottom, from the leftmost one's
+            // left end to the rightmost one's right end, so the outer widgets line up with them on both sides.
+            if (fx == 0 && across.Count > 0)
+            {
+                int left = across.Min(r => r.Left) - inset, right = across.Max(r => r.Right) + inset;
+                left = Math.Max(left, mon.Left); right = Math.Min(right, mon.Right);
+                int span = right - left;
+                if (span > cell)
+                {
+                    int n = Math.Max(1, (int)Math.Round(span / (double)cell));
+                    ox = left;
+                    fx = span / (double)n;
+                }
+            }
+
             if (across.Count > 0)
             {
                 int first = oy + (int)Math.Ceiling((wa.Top - oy) / (double)cell) * cell;   // the first icon row

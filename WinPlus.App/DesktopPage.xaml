@@ -54,6 +54,21 @@
             </Grid>
         </Border>
 
+        <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'عرض المجلدات'}" Margin="2,28,0,8" FontSize="18"/>
+
+        <Border Style="{StaticResource Row}">
+            <DockPanel>
+                <CheckBox x:Name="FolderLockBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                          Checked="OnFolderLockChanged" Unchecked="OnFolderLockChanged"/>
+                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8A9;"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'تثبيت الملفات على حجم واحد'}"/>
+                    <TextBlock Style="{StaticResource RowDesc}"
+                               Text="{local:Tr 'ويندوز يحفظ حجم الأيقونات لكل مجلد لحاله. لما تشغّل هذا، أي حجم أو عرض تحطه في أي مجلد (أيقونات كبيرة، تفاصيل، Ctrl مع عجلة الماوس…) يتطبق على كل المجلدات على طول.'}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'مؤشر الماوس'}" Margin="2,28,0,8" FontSize="18"/>
         <local:CursorPage/>
     </StackPanel>

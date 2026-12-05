@@ -25,9 +25,13 @@ namespace WinPlus
     internal sealed class LiquidGlass : IDisposable
     {
         // Looks (in device-independent pixels where it's a size).
-        private const double Bezel = 18;        // how far in from the edge the glass bends
+        private const double Reach = 8;         // how far out the edge shows what's beside it (was 18: it took things before they touched it)
+        private const double Bezel = 28;        // how far in from the edge the glass bends (was 18: wider, stretched edges)
         // The rest comes from the settings (Video download page).
         private readonly double Bend, Dispersion, TintAlpha, RimShine;   // from the settings
+        // The edge's light near the mouse: always as strong as the taskbar's (a big card's "shine" only calms its
+        // all-around edge and the light on its face, not the edge lighting up under the mouse).
+        private readonly double RimSpot;
         private readonly int Frost;
         // The tint's color: dark gray, or the color asked for (e.g. the widgets' background color).
         private readonly byte TintR = 0x1C, TintG = 0x1C, TintB = 0x1E;
@@ -36,8 +40,10 @@ namespace WinPlus
         private readonly Window _window;
         private readonly FrameworkElement _host;     // not transformed (the element's parent)
         private readonly FrameworkElement _target;   // the element that gets the glass
-        private readonly Thickness _offset;           // where the element sits in the host
+        private Thickness _offset;                    // where the element sits in the host (Resize may move it)
         private readonly double _radius;
+        private readonly double _spotSize;      // the light under the mouse (device-independent pixels); 0 = from the size
+        private readonly double _faceLight;     // the light on the glass itself under the mouse, 0–1 (the edges' light near it stays)
 
         private int _w, _h, _margin, _cw, _ch;        // output size, capture margin, capture size (pixels)
         private int[] _src = Array.Empty<int>(), _tmp = Array.Empty<int>(), _out = Array.Empty<int>();
@@ -115,8 +121,11 @@ namespace WinPlus
         /// one picture. The screen is copied through the magnifier without our windows, so they still show in
         /// screenshots and screen shares.</param>
         public LiquidGlass(Window window, FrameworkElement host, FrameworkElement target, Thickness offset, double radius, GlassSettings settings,
-                           bool desktop = false, (Color Color, double Alpha)? tint = null, bool live = false)
+                           bool desktop = false, (Color Color, double Alpha)? tint = null, bool live = false, double shine = 1,
+                           double spot = 0, double faceLight = 1)
         {
+            _spotSize = Math.Max(0, spot);
+            _faceLight = Math.Clamp(faceLight, 0, 1);
             _live = live && !desktop;
             _desktop = desktop;
             Bend = Math.Clamp(settings.Bend, 0, 100) / 100.0;
@@ -129,7 +138,8 @@ namespace WinPlus
                 TintAlpha = Math.Clamp(t.Alpha, 0, 1);
                 TintLight = (t.Color.R * 3 + t.Color.G * 6 + t.Color.B) / 10.0 / 255;
             }
-            RimShine = Math.Clamp(settings.Rim, 0, 100) / 100.0;
+            RimShine = Math.Clamp(settings.Rim, 0, 100) / 100.0 * Math.Clamp(shine, 0, 1);   // (a big card: less of it)
+            RimSpot = Math.Clamp(settings.Rim, 0, 100) / 100.0;
             _window = window;
             _host = host;
             _target = target;
@@ -267,6 +277,24 @@ namespace WinPlus
             _oy = r.Top + (int)Math.Round(_offset.Top * dpi.DpiScaleY);
             Interlocked.Exchange(ref _wanted, 1);
             _wake.Set();
+        }
+
+        /// <summary>The element it's on.</summary>
+        public FrameworkElement Target => _target;
+
+        /// <summary>
+        /// The element got a new size (or place in its window): the glass on the graphics card takes it as it is,
+        /// still on the screen, drawn again at once. False when it can't (drawn the old way, an older card part):
+        /// then it has to be made again.
+        /// </summary>
+        public bool Resize(Thickness offset)
+        {
+            if (_gpu == IntPtr.Zero || !GpuGlass.CanResize || _target.ActualWidth < 4 || _target.ActualHeight < 4) return false;
+            var dpi = VisualTreeHelper.GetDpi(_window);
+            _offset = offset;
+            int w = (int)Math.Round(_target.ActualWidth * dpi.DpiScaleX), h = (int)Math.Round(_target.ActualHeight * dpi.DpiScaleY);
+            GpuGlass.Resize(_gpu, (int)Math.Round(offset.Left * dpi.DpiScaleX), (int)Math.Round(offset.Top * dpi.DpiScaleY), w, h);
+            return true;
         }
 
         private EventHandler? _onMoved;
@@ -672,7 +700,11 @@ namespace WinPlus
                 TintR = TintR / 255f, TintG = TintG / 255f, TintB = TintB / 255f,
                 TintA = (float)TintAlpha,
                 Rim = (float)RimShine,
+                RimSpot = (float)RimSpot,
+                FaceLight = (float)_faceLight,
+                Reach = (float)(Reach * scaleX),
                 Scale = (float)scaleX,
+                Spot = (float)(_spotSize * scaleX),
             };
             int offX = (int)Math.Round(_offset.Left * scaleX), offY = (int)Math.Round(_offset.Top * scaleY);
             IntPtr g = GpuGlass.Create(_hwnd, offX, offY, w, h, look);
@@ -726,7 +758,12 @@ namespace WinPlus
             // Its glass not showing (not yet, or hidden for a moment): the text goes with the element's own color
             // that shows instead. It kept the glass's last say: dark text over a light window, on the dark bar,
             // and the icons and clock seemed to vanish.
-            if (!showing) { ReportLight(PlainIsLight()); return; }
+            if (!showing)
+            {
+                bool plain = PlainIsLight();
+                ReportLight(plain);
+                return;
+            }
             float raw = GpuGlass.Light(_gpu);
             if (raw < 0) return;
             double light = raw * (1 - TintAlpha) + TintAlpha * TintLight;
@@ -1638,6 +1675,7 @@ namespace WinPlus
 
         private void SetPointer(float x, float y, bool inside)
         {
+            if (inside && !GlassSettings.MouseLight) inside = false;   // turned off on the Liquid Glass page
             _pointerX = x; _pointerY = y; _pointerIn = inside;
             if (_gpu != IntPtr.Zero) { GpuGlass.SetPointer(_gpu, x, y, inside); return; }
             Interlocked.Exchange(ref _relight, 1);
@@ -1671,8 +1709,10 @@ namespace WinPlus
             bool moving = EaseLight();
             int w = _w, h = _h;
             float rim = (float)RimShine, on = _lightOn;
-            float edgeBase = rim * 0.42f / 255f, edgeSpot = rim * 0.6f * on / 255f;
-            float spotK = rim * 0.20f * on;
+            // The edges' own light: softer (0.42 before), like the graphics card's (glass.cpp EdgeGlow). The light
+            // near the mouse (edgeSpot, spotK) stays as strong.
+            float edgeBase = rim * 0.25f / 255f, edgeSpot = (float)RimSpot * 0.6f * on / 255f;
+            float spotK = rim * 0.20f * on * (float)_faceLight;
             if (on > 0)
             {
                 if (_spotX.Length != w) _spotX = new float[w];
@@ -1750,7 +1790,7 @@ namespace WinPlus
             float dist = MathF.Sqrt(dx * dx + dy * dy);
             if (dist < 1e-3f || dist >= 3 * lensR) return;
             float u = dist / lensR;
-            float amount = (float)(Bezel * _pxScale * Bend) * 0.2f * on * 2.33f * u * MathF.Exp(-u * u);
+            float amount = (float)(Reach * _pxScale * Bend) * 0.2f * on * 2.33f * u * MathF.Exp(-u * u);
             if (amount < 0.05f) return;
             float nx = -dx / dist, ny = -dy / dist, px = x + 0.5f, py = y + 0.5f;
             float aR = amount * (1 + (float)Dispersion), aB = amount * (1 - (float)Dispersion);
@@ -1791,7 +1831,8 @@ namespace WinPlus
         {
             _w = w; _h = h;
             double bezel = Bezel * scale, radius = Math.Min(_radius * scale, Math.Min(w, h) / 2.0);
-            double maxShift = bezel * Bend * (1 + Dispersion);
+            double reach = Reach * scale;
+            double maxShift = reach * Bend * (1 + Dispersion);
             _margin = (int)Math.Ceiling(maxShift) + 2;
             _cw = w + 2 * _margin; _ch = h + 2 * _margin;
 
@@ -1799,7 +1840,8 @@ namespace WinPlus
             _out = _front.Length == w * h ? _front : new int[w * h];   // drawn straight into the shown frame
 
             // The light under the mouse: about this wide (a big panel gets a big soft light).
-            _spotSigma = (float)Math.Clamp(Math.Min(w, h) * 0.45, 30 * scale, 220 * scale);
+            _spotSigma = _spotSize > 0 ? (float)(_spotSize * scale)
+                                       : (float)Math.Clamp(Math.Min(w, h) * 0.45, 30 * scale, 220 * scale);
 
             // How far the glass bends at each depth in from the edge, as real glass does: its surface is a
             // squircle (steep at the edge, flat in the middle) and the light breaks through it by Snell's law
@@ -1866,17 +1908,17 @@ namespace WinPlus
                     // Near the edge the glass shows what's just outside it, squeezed in
                     // (like the thick rim of a lens); the middle stays sharp.
                     double t = Math.Clamp(d / bezel, 0, 1);
-                    double amount = bezel * Bend * bendAt[(int)Math.Round(t * Steps)];
+                    double amount = reach * Bend * bendAt[(int)Math.Round(t * Steps)];
                     _mapR[i] = Sample(px, py, nx, ny, amount * (1 + Dispersion), out _fracR[i]);
                     _mapG[i] = Sample(px, py, nx, ny, amount, out _fracG[i]);
                     _mapB[i] = Sample(px, py, nx, ny, amount * (1 - Dispersion), out _fracB[i]);
 
                     // The edges glow softly (how near the edge, 0–255; the light's strength comes in Compose).
-                    double edge = Math.Clamp(1 - d / (4 * scale), 0, 1);
+                    double edge = Math.Clamp(1 - d / (7 * scale), 0, 1);
                     _rim[i] = (byte)Math.Clamp(edge * edge * 255, 0, 255);
 
                     // Thickness: a faint shadow a few pixels in, where the bent edge meets the flat middle.
-                    double ring = (d - 3 * scale) / (2.2 * scale);
+                    double ring = (d - 5 * scale) / (3.5 * scale);
                     double dark = Bend * 0.12 * Math.Exp(-ring * ring);
                     _shade[i] = (byte)Math.Clamp(dark * 255, 0, 255);
                     i++;

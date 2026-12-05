@@ -135,7 +135,7 @@ namespace WinPlus
         private const string DirVerb = @"Software\Classes\Directory\shell\WinPlusSort";
         private const string BackVerb = @"Software\Classes\Directory\Background\shell\WinPlusSort";
 
-        /// <summary>Adds "ترتيب الملفات (WinPlus)" to the right-click menu of folders
+        /// <summary>Adds "ترتيب الملفات (Wibn)" to the right-click menu of folders
         /// (and of a folder's empty space). Called on every start, so it follows the exe.</summary>
         public static void RegisterShell()
         {

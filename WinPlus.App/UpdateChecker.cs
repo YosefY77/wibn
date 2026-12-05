@@ -39,7 +39,7 @@ namespace WinPlus
             try
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinPlus/" + CurrentText);
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("Wibn/" + CurrentText);
                 string json = await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest");
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
@@ -86,7 +86,7 @@ namespace WinPlus
             string file = Path.Combine(Path.GetTempPath(), $"Wibn-Setup-{release.Tag}.exe");
             using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) })
             {
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinPlus/" + CurrentText);
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("Wibn/" + CurrentText);
                 using var resp = await http.GetAsync(release.InstallerUrl, HttpCompletionOption.ResponseHeadersRead, cancel);
                 resp.EnsureSuccessStatusCode();
                 long total = resp.Content.Headers.ContentLength ?? 0;

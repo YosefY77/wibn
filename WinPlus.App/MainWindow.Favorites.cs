@@ -29,11 +29,11 @@ namespace WinPlus
         private Dictionary<FrameworkElement, string> PageKeys => _pageKeys ??= new()
         {
             [PageTaskbar] = "taskbar", [PageDesktop] = "desktop", [PageBig] = "big", [PageTemp] = "temp", [PageDup] = "dup",
-            [PageBin] = "bin", [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup",
+            [PageBin] = "bin", [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup", [PageUninstall] = "uninstall", [PageStartMenu] = "startmenu",
             [PageDownloads] = "downloads", [PageConvert] = "convert", [PageResize] = "resize", [PageCompress] = "compress",
-            [PageArchive] = "archive", [PageVideo] = "video", [PageCapture] = "capture",
+            [PageArchive] = "archive", [PageAudioVideo] = "audiovideo", [PageVideo] = "video", [PageCapture] = "capture",
             [PageVolume] = "volume", [PageSpecs] = "specs", [PageGame] = "game", [PageWidgets] = "widgets",
-            [PageGlass] = "glass", [PageAnim] = "anim", [PageWallpapers] = "wallpapers", [PageGeneral] = "general",
+            [PageGlass] = "glass", [PageAnim] = "anim", [PageWallpapers] = "wallpapers", [PageDiscord] = "discord", [PageGeneral] = "general",
         };
 
         private static string RowPage(string id) => id.Split('|')[0];

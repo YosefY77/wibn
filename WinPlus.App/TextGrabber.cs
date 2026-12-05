@@ -60,7 +60,7 @@ namespace WinPlus
         /// throw even though the text was already copied. Here: open, put, close, and if another
         /// app has the clipboard open right now, wait a moment without blocking and try again.
         /// </summary>
-        private static async Task<bool> CopyTextAsync(string text)
+        internal static async Task<bool> CopyTextAsync(string text)
         {
             for (int i = 0; i < 20; i++)
             {

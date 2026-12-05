@@ -1,3 +1,42 @@
-# What's new, one line per change (English). Lines starting with # are skipped.
-- Fix: dragging apps to reorder them on the taskbar no longer gets stuck when the mouse moves fast, and no longer stops at a point: pinned and open apps can be mixed in any order
-- New: a shortcut that opens the desktop files panel from anywhere (Ctrl + Alt + D); change it on the Widgets page
+﻿# What's new, one line per change (English). Lines starting with # are skipped.
+- New: a search box at the top of the side menu (or Ctrl + F): the side menu keeps only the pages and options that match, and a click opens the option
+- New: pick the color of the text and icons on the taskbars by right-clicking any bar, or on the Taskbar page
+- New: when the PC is left on the desktop for 5 minutes the taskbars go away and only the wallpaper stays; change the time or turn it off on the Taskbar page
+- Improved: a hidden taskbar now comes up after a quarter of a second at the screen's edge instead of half a second
+- Fix: the text on the clock's bar and the info bars at the top of the screen no longer turns dark over something dark and vanishes; each bar takes its color from what's behind it
+- Improved: the light on the desktop panel's glass is softer
+- New: a "Picture on audio" tool: pick an MP3 and a picture and get an MP4 video, ready for YouTube or to send
+- New: an "Uninstall programs" page in Tools: remove any installed program, Windows' built-in apps (like Xbox and Clipchamp), and even Microsoft Edge, without Windows putting it back
+- Improved: in the desktop files list, the program under the mouse lights up: its edges shine like the liquid glass rim with the shine following the mouse, and its icon grows a little
+- New: Wibn's own Start menu (on the Start menu page): search by just typing, pin your apps on top, browse every app from A to Z, with a lock button and a power button that opens a glass column above it with sleep, restart and shut down, and turns into an arrow that puts it away. The Windows key, the Start button and Ctrl + Esc open it, even over apps running as administrator, and pressing it again closes it without opening Windows' Start.
+- Fixed: minimized windows of apps running as administrator now come back when clicked on Wibn's taskbar
+- New: "Keep every folder at one size" on the Desktop page: with it on, any size or view you set in any folder (like large icons) goes to every folder right away
+- Improved: getting a video's info in "Trim video" and video downloads is much faster now (on some networks it used to take over a minute)
+- Improved: Windows' panels you open from Wibn's taskbar (sound and network, the calendar from the clock, search, keyboard language and the Win + X menu) now open next to the bar itself, so with the bar at the top they open under it instead of at the bottom of the screen
+- New: a "Light around the mouse" option on the Liquid Glass page: turn it off and the glass no longer shines or magnifies under the mouse
+- New: Wibn's own quick settings: the sound and network button on Wibn's taskbar opens a panel next to the bar (above or below it) with volume, brightness, Wi-Fi, Bluetooth and more, and the ⋯ button adds or removes options
+- Improved: the glass edge's light under the mouse is now as strong as the taskbar's everywhere (the Start menu, the desktop panel, quick settings and more)
+- New: in quick settings, the › next to Wi-Fi and Bluetooth now opens a small menu instead of Windows' Settings: connect to a Wi-Fi network (typing its password) or disconnect, and connect or disconnect your Bluetooth headphones. A › next to the volume picks the speakers the sound plays on, and the mobile hotspot turns on and off with one click
+- Improved: clicking an app with several windows on Wibn's taskbar brings all its windows above the other apps, not only the first one
+- Fixed: the glass on Wibn's taskbar no longer vanishes for a moment and comes back when an app opens or closes or the clock gets wider
+- New: right-clicking an app on Wibn's taskbar and Start menu shows Windows' options: recent files, run as administrator, open file location, properties and end task (on the taskbar)
+- Fixed: desktop widgets line up on the left and right with the ends of the taskbars (the clock's and the extra ones) with the full taskbar shape too
+- New: a "Pin" option when right-clicking any file in the desktop panel: it shows in a "Pinned" section at the top, and every section's title (games, programs, pinned and the rest) has a triangle that hides or shows what's under it
+- Fixed: right-clicking an app on Wibn's taskbar no longer gets covered by the pictures of its windows, and the menu goes away with the taskbar when it hides
+- Fixed: the Start menu now moves up with Wibn's taskbar when the bar comes up, instead of the bar showing over it, and it and the right-click menus (like the clock bar's) no longer sometimes open without the glass
+- Improved: opening Start with the Windows key now brings up every taskbar on every screen, even ones hidden over a full-screen app or under a window
+- New: a "Discord" menu in the side menu with add-ons for the Discord app, added with one click. The first one is "Apple emojis": every emoji in Discord becomes Apple's, and "Remove" puts Discord back as it was
+- Improved: opening Start over a maximized window now brings up the taskbar and the extra bars at the top at exactly the same moment as the menu, with no delay
+- Fixed: the taskbars no longer stutter or drop frames as they slide in and out with the glass on, even when they all move together (the main one, the clock's and the extra bars)
+- Improved: closing Start over a maximized window now hides every taskbar (the main one, the clock's and the extra bars) at the same moment as the menu and at the same speed; a bar stays a moment only when the mouse is on it
+- Improved: all the bars on one edge of the screen (like the clock's bar and the extra bars at the top) now slide together as one block, with the same motion and speed, as they come and go
+- New: three more Discord add-ons: "Discord color" (pick its color in Wibn), "Volume booster" (up to twice the usual limit for anyone or any stream) and "Block tracking"
+- New: before adding any Discord add-on Wibn checks that Vencord is the latest version and updates it first if needed; it also does this by itself after Wibn starts
+- New: "Light Discord" on the Discord page: installs Dorion, a Discord built on Rust instead of Electron (about 8 MB and much less memory), adds it to the Start menu and updates it to the latest version before each open
+- New: "Lighter Discord memory" on the Discord page: while Discord or Dorion isn't in front, Wibn gives Windows back the memory it isn't using (from about 1100 MB down to 100–500), never touching it while it's in front
+- New: the Discord add-ons (Apple emojis, Discord color, volume booster, block tracking) now go to "Light Discord" (Dorion) by themselves with the same settings, added and removed together
+- Improved: the Start menu's glass edges now look exactly like the taskbar's: the same shine, the same light under the mouse and the same outline
+- Improved: the steady light on the glass edges is softer everywhere, while the light under the mouse stays just as strong
+- Improved: the light on the Start menu's glass under the mouse is softer, while the edges' shine stays as it was
+- New: "Hijri / Gregorian date conversion": select any date in any app (like 15/9 or 15/9/1447) or put the mouse on it and press Ctrl + Alt + H, and it shows in Hijri or Gregorian; click it to copy. Change the shortcut or turn it off on the General page
+- Changed: minimizing a window now uses Windows' normal animation by default; Wibn's animations (like the genie) are on the Animations page, and "Default" brings back Windows' own

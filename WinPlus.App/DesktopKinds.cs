@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -58,6 +58,59 @@ namespace WinPlus
         }
 
         public static event Action? Changed;
+
+        // ---- Pinned items (on top of the panel) and folded sections ------------------------------------
+
+        /// <summary>The id of the panel's "pinned" section (on top, before every kind).</summary>
+        public const string PinnedId = "pinned";
+
+        private static List<string>? _pinned;   // in the order they were pinned, read once, kept
+        private static HashSet<string>? _folded;
+
+        private static string[] ReadList(string name)
+        {
+            try { using var k = Registry.CurrentUser.OpenSubKey(Key); return k?.GetValue(name) as string[] ?? Array.Empty<string>(); }
+            catch { return Array.Empty<string>(); }
+        }
+
+        private static void WriteList(string name, IEnumerable<string> values)
+        {
+            try
+            {
+                using var k = Registry.CurrentUser.CreateSubKey(Key);
+                k.SetValue(name, values.ToArray(), RegistryValueKind.MultiString);
+            }
+            catch { }
+        }
+
+        private static List<string> PinnedList() => _pinned ??= ReadList("DesktopPinned").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>The pinned items, in the order they were pinned.</summary>
+        public static IReadOnlyList<string> Pinned => PinnedList();
+
+        public static bool IsPinned(string path) => PinnedList().Contains(path, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Pins it on top of the panel, or takes it off (items no longer on the desktop are forgotten).</summary>
+        public static void TogglePin(string path)
+        {
+            var list = PinnedList();
+            if (list.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase)) == 0) list.Add(path);
+            list.RemoveAll(p => !File.Exists(p) && !Directory.Exists(p));
+            WriteList("DesktopPinned", list);
+            Changed?.Invoke();
+        }
+
+        private static HashSet<string> FoldedSet() => _folded ??= new HashSet<string>(ReadList("DesktopFolded"));
+
+        /// <summary>The section (a kind, or the pinned one) is folded: only its title shows.</summary>
+        public static bool IsFolded(string id) => FoldedSet().Contains(id);
+
+        public static void ToggleFold(string id)
+        {
+            var set = FoldedSet();
+            if (!set.Remove(id)) set.Add(id);
+            WriteList("DesktopFolded", set);
+        }
 
         public static int Rank(string path)
         {

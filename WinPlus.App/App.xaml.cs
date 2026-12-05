@@ -44,6 +44,22 @@ namespace WinPlus
                 return;
             }
 
+            // The Start menu's key helper (as admin, from its scheduled task), or setting it up / removing it:
+            // WinPlus.exe --start-key [install|uninstall]
+            if (e.Args.Length is 1 or 2 && e.Args[0] == "--start-key")
+            {
+                Shutdown(StartKey.RunElevated(e.Args));
+                return;
+            }
+
+            // The Start menu's icons drawn into PNG files, in a process of its own (Windows' icon code stays out of Wibn):
+            // WinPlus.exe --start-icons <list file>
+            if (e.Args.Length == 2 && e.Args[0] == "--start-icons")
+            {
+                Shutdown(StartMenu.RunIconHelper(e.Args[1]));
+                return;
+            }
+
             // Uninstalling Wibn: every "Lighten Windows" setting goes back to what it was, then exit (no window).
             if (e.Args.Length == 1 && e.Args[0] == "--undo-lighten")
             {
@@ -72,6 +88,13 @@ namespace WinPlus
             if (e.Args.Length == 4 && e.Args[0] == "--startup-approve")
             {
                 Shutdown(StartupApps.RunElevatedHelper(e.Args));
+                return;
+            }
+
+            // Elevated helper: remove Microsoft Edge / allow it back: WinPlus.exe --edge remove|allow
+            if (e.Args.Length == 2 && e.Args[0] == "--edge")
+            {
+                Shutdown(Uninstaller.RunElevatedHelper(e.Args));
                 return;
             }
 
@@ -200,6 +223,8 @@ namespace WinPlus
             // The file-transfer feature is gone (2.9): drop the sendme it downloaded.
             _ = Task.Run(() => { try { var d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinPlus", "sendme"); if (System.IO.Directory.Exists(d)) System.IO.Directory.Delete(d, true); } catch { } });
             _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => Features.DownloadMissingAsync());
+            // Discord add-ons added before: they get this version's build.
+            _ = Task.Delay(TimeSpan.FromSeconds(20)).ContinueWith(_ => DiscordMods.RefreshIfInstalled());
 
             // First run of a new version: show what's in it (once).
             _ = Dispatcher.BeginInvoke(new Action(WhatsNew.ShowIfNew), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
@@ -234,7 +259,9 @@ namespace WinPlus
             TaskbarPlacement.ApplyAutoHideMode();
             CustomTaskbar.Apply();   // Wibn's own taskbar, if chosen
             InfoBar.Apply();         // the extra info bar, if chosen
-            MemoryTrim.StartIdle();  // memory nothing uses goes back to Windows now and then
+            StartMenu.Apply();       // Wibn's Start menu, if chosen
+            MemoryTrim.StartIdle();
+            if (Features.IsOn("discord")) DiscordTrim.Apply();   // Discord's memory it doesn't use, while it's not in front  // memory nothing uses goes back to Windows now and then
             VideoDownloader.Refresh();
             ScreenCapture.Refresh();  // its shortcuts, and the "last minute" recording if on
             Wallpapers.Refresh();     // its shortcut, and a video wallpaper back on the desktop
@@ -262,6 +289,7 @@ namespace WinPlus
             DragSpaceHook.Refresh();  // Space / R / C while dragging a file → convert / resize / compress
             MinimizeAnim.Refresh();   // Wibn's own minimize animation (genie…)
             WindowPin.Refresh();      // the pin button beside the windows' own buttons, if on
+            FolderViews.Refresh();    // one view for every folder, if on
         }
 
         /// <summary>The installer of a new version was started: get out of its way.</summary>
@@ -377,6 +405,7 @@ namespace WinPlus
             VideoDownloader.Init(_messageWindow);  // its shortcut (Ctrl+H), see ApplyFeatures
             ScreenCapture.Init(_messageWindow);    // the screen capture shortcuts
             Wallpapers.Init(_messageWindow);       // the wallpapers' shortcut
+            DateConvert.Init(_messageWindow);      // a date's shortcut: Hijri <-> Gregorian (Ctrl+Alt+H)
             DesktopCorner.Init(_messageWindow);    // the desktop panel's shortcut (Ctrl+Alt+D)
         }
 
@@ -422,6 +451,7 @@ namespace WinPlus
             TaskbarInjector.SignalRefresh();
             InfoBar.Stop();         // the windows get its room back
             CustomTaskbar.Stop();   // Windows' taskbar back
+            StartMenu.Stop();       // the Windows key opens Windows' Start again
             TaskbarPlacement.RestoreTaskbar();
             Relocker.LockAllNow();
             DragSpaceHook.Stop();
@@ -432,6 +462,7 @@ namespace WinPlus
             GameBoost.Shutdown();   // services and apps back as they were
             MinimizeAnim.Stop();    // Windows' own minimize animation back
             WindowPin.Stop();       // the pin button goes (pinned windows stay pinned)
+            DateConvert.Stop();
 
             if (_tray != null)
             {

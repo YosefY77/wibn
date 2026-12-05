@@ -27,9 +27,10 @@ namespace WinPlus
     /// </summary>
     internal static class MinimizeAnim
     {
-        /// <summary>The animations (Windows' own is never used: always one of Wibn's).</summary>
+        /// <summary>The animations. 0 = Windows' own (the default): Wibn does nothing and leaves Windows' animation as it is.</summary>
         public static readonly (int Id, string Name)[] Styles =
         {
+            (0, "الافتراضي (حق ويندوز)"),
             (1, "جيني (مثل الماك)"),
             (2, "يصغر للأيقونة"),
             (3, "تلاشي"),
@@ -40,7 +41,9 @@ namespace WinPlus
         private const string Key = @"Software\WinPlus\Animations";
         public const int DefaultMs = 300;
 
-        public static int Style { get => Math.Clamp(Get("MinStyle", 1), 1, 5); set { Set("MinStyle", value); Refresh(); } }
+        // A new name for the saved choice, so everyone starts on Windows' own animation (the old "MinStyle" is no longer read).
+        public static int Style { get => Math.Clamp(Get("MinStyle2", 0), 0, 5); set { Set("MinStyle2", value); Refresh(); } }
+        public static bool Custom => Style != 0;
         public static int Ms { get => Math.Clamp(Get("MinMs", DefaultMs), 100, 1000); set => Set("MinMs", value); }
 
         private static IntPtr _hook;
@@ -93,6 +96,7 @@ namespace WinPlus
         /// <summary>Starts (at start-up, and whenever the setting changes).</summary>
         public static void Refresh()
         {
+            if (!Custom) { Stop(); return; }   // Windows' own animation: nothing of Wibn's runs
             WindowsAnimation(false);
             // All on the animations' thread: Windows tells it right away that a window is going (not through Wibn's
             // own thread, which may be busy), so the window's picture is back in its place before a gap shows.

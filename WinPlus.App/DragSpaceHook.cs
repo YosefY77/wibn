@@ -98,7 +98,7 @@ namespace WinPlus
         public static void Start()
         {
             if (_thread != null || !Wanted) return;
-            _thread = new Thread(HookThread) { IsBackground = true, Name = "WinPlus drag hook" };
+            _thread = new Thread(HookThread) { IsBackground = true, Name = "Wibn drag hook" };
             _thread.Start();
         }
 

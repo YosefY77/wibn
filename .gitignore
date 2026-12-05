@@ -18,6 +18,7 @@ make-installer.ps1
 package.ps1
 publish.ps1
 release.ps1
+update-discord-mod.ps1
 installer/
 
 # Discord webhook for the suggestion box (kept out of the public repo)

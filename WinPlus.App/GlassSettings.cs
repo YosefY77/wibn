@@ -62,16 +62,25 @@ namespace WinPlus
         public static int SharedTint { get => GetShared("Tint", DefTint); set => SetShared("Tint", value); }
         /// <summary>0–100: rim shine.</summary>
         public static int SharedRim { get => GetShared("Rim", DefRim); set => SetShared("Rim", value); }
+        /// <summary>The light (and the slight bend) that follows the mouse on the glass.</summary>
+        /// (Kept in memory: it's asked on every mouse move.)
+        public static bool MouseLight
+        {
+            get => _mouseLight ??= GetShared("MouseLight", 1) != 0;
+            set { _mouseLight = value; SetShared("MouseLight", value ? 1 : 0); }
+        }
+        private static bool? _mouseLight;
 
         public static void ResetShared()
         {
             try
             {
                 using var key = Registry.CurrentUser.CreateSubKey(SharedKey);
-                foreach (var name in new[] { "Bend", "Dispersion", "Frost", "Tint", "Rim" })
+                foreach (var name in new[] { "Bend", "Dispersion", "Frost", "Tint", "Rim", "MouseLight" })
                     key.DeleteValue(name, false);
             }
             catch { }
+            _mouseLight = null;
         }
 
         private static int GetShared(string name, int fallback)
@@ -193,6 +202,9 @@ namespace WinPlus
             Add("", Lang.T("التغبيش"), Lang.T("كم يتغبش اللي ورا الزجاج"), 0, 12, () => SharedFrost, v => SharedFrost = v, "px");
             Add("", Lang.T("التغميق"), Lang.T("يغمّق الزجاج عشان الكتابة تبان"), 0, 80, () => SharedTint, v => SharedTint = v, "%");
             Add("", Lang.T("لمعة الإطار"), Lang.T("الخط اللامع على حافة الزجاج"), 0, 100, () => SharedRim, v => SharedRim = v, "%");
+            var mouseLight = new CheckBox { Style = St("Switch"), IsChecked = MouseLight };
+            mouseLight.Click += (_, _) => MouseLight = mouseLight.IsChecked == true;   // read at the next mouse move
+            grid.Children.Add(Row(mouseLight, "", Lang.T("النور حول الماوس"), Lang.T("الزجاج يلمع ويكبّر شوي تحت الماوس")));
 
             var reset = new Button { Style = St("FlatButton"), Content = Lang.T("الافتراضي"), Padding = new Thickness(14, 5, 14, 5) };
             reset.Click += (_, _) =>
@@ -200,6 +212,7 @@ namespace WinPlus
                 ResetShared();
                 WinPlus.Widgets.RefreshGlass();
                 foreach (var (slider, get) in sliders) slider.Value = get();
+                mouseLight.IsChecked = MouseLight;
             };
             grid.Children.Add(Row(reset, "", Lang.T("الشكل الافتراضي"), Lang.T("يرجّع كل الإعدادات اللي فوق مثل ما كانت")));
             panel.Children.Add(grid);

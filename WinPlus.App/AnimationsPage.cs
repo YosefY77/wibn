@@ -85,7 +85,7 @@ namespace WinPlus
             foreach (var (id, name) in MinimizeAnim.Styles) style.Items.Add(new ComboBoxItem { Content = Lang.T(name), Tag = id });
             style.SelectedIndex = style.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => (int)i.Tag == MinimizeAnim.Style);
             Children.Add(Row(style, "\uE921", Lang.T("حركة التصغير"),
-                Lang.T("لما تصغّر أي نافذة، تنسحب لأيقونتها في التاسك بار بالحركة اللي تختارها، مثل حركة الجيني في الماك")));
+                Lang.T("لما تصغّر أي نافذة، تنسحب لأيقونتها في التاسك بار بالحركة اللي تختارها، مثل حركة الجيني في الماك. \"الافتراضي\" يخليها حركة ويندوز العادية")));
 
             var minOptions = new StackPanel();
             minOptions.Children.Add(SliderRow("\uE916", Lang.T("مدة حركة التصغير"), Lang.T("كم تاخذ النافذة لين تختفي. أقل = أسرع"),
@@ -95,7 +95,10 @@ namespace WinPlus
             minOptions.Children.Add(tryMin);
             Children.Add(minOptions);
 
-            style.SelectionChanged += (_, _) => { if (style.SelectedItem is ComboBoxItem i) MinimizeAnim.Style = (int)i.Tag; };
+            // Windows' own animation: the length and the try button are Wibn's, so they're hidden.
+            void ShowMin() => minOptions.Visibility = MinimizeAnim.Custom ? Visibility.Visible : Visibility.Collapsed;
+            style.SelectionChanged += (_, _) => { if (style.SelectedItem is ComboBoxItem i) { MinimizeAnim.Style = (int)i.Tag; ShowMin(); } };
+            ShowMin();
 
             // ---- Windows opening ----
             Children.Add(Section(Lang.T("فتح النوافذ")));
@@ -111,6 +114,7 @@ namespace WinPlus
                 AnimSettings.GapMs = AnimSettings.DefaultGap;
                 AnimSettings.OpenMs = AnimSettings.DefaultOpen;
                 MinimizeAnim.Ms = MinimizeAnim.DefaultMs;
+                MinimizeAnim.Style = 0;   // Windows' own
                 if (Parent is ContentControl host) host.Content = new AnimationsPage();   // the page again, with the defaults
             };
             Children.Add(reset);

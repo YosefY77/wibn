@@ -44,6 +44,10 @@ struct WgLook
     float tintR, tintG, tintB, tintA;   // 0–1
     float rim;          // 0–1
     float scale;        // pixels per device-independent pixel
+    float spot;         // the light under the mouse: its size (pixels); 0 = from the glass's size
+    float rimSpot;      // 0–1: the edge's light near the mouse (as strong as the taskbar's on every glass)
+    float faceLight;    // 0–1: the soft light on the glass itself under the mouse (not the edges'); 1 = full
+    float reach;        // how far out the edge shows what's beside it, pixels (the bend zone is wider than this)
 };
 
 // ---- Shaders --------------------------------------------------------------------------------------------------
@@ -61,8 +65,12 @@ cbuffer P : register(b0)
     float  radius, bezel, bend, disp;
     float  rim, scale, opacity, bendMax;
     float4 tint;
-    float4 pointer;     // the mouse on the glass (pixels), how much it's there (0–1)
+    float4 pointer;     // the mouse on the glass (pixels), how much it's there (0–1), the light's size (0 = from the glass)
+    float4 extra;       // x: the edge's light near the mouse (0–1), y: the light on the glass under the mouse (0–1)
 };
+
+// The edges' own soft light, all the time (was 0.42: too bright). The light near the mouse doesn't use it: as strong as before.
+static const float EdgeGlow = 0.25;
 
 Texture2D Src : register(t0);
 SamplerState Smp : register(s0);
@@ -140,7 +148,7 @@ float4 PSFinal(V i) : SV_Target
     n = len > 1e-5 ? n / len : float2(0, 0);
 
     float t = saturate(d / bezel);
-    float amount = bezel * bend * BendAt(t);
+    float amount = extra.z * bend * BendAt(t);
     float2 off = n * amount;
 
     // Around the mouse the glass bends as at its edges, but inward (it magnifies) and smoothly: strongest a little out from the mouse and
@@ -152,7 +160,7 @@ float4 PSFinal(V i) : SV_Target
     if (v > 0.001 && dist > 1e-3 && dist < 3 * lensR)
     {
         float x = dist / lensR;
-        off -= (dm / dist) * (bezel * bend * 0.2 * v * 2.33 * x * exp(-x * x));
+        off -= (dm / dist) * (extra.z * bend * 0.2 * v * 2.33 * x * exp(-x * x));
     }
 
     float2 c = glassOff + p;
@@ -163,13 +171,13 @@ float4 PSFinal(V i) : SV_Target
 
     // Light: the edges glow softly all around; with the mouse on it, brighter near the mouse, with a little
     // light where the mouse is.
-    float edge = saturate(1 - d / (4 * scale));
+    float edge = saturate(1 - d / (7 * scale));
     edge *= edge;
-    float sig = clamp(min(size.x, size.y) * 0.45, 30 * scale, 220 * scale);
+    float sig = pointer.w > 0 ? pointer.w : clamp(min(size.x, size.y) * 0.45, 30 * scale, 220 * scale);
     float spot = exp(-dot(dm, dm) / (2 * sig * sig));
-    float shine = rim * (edge * (0.42 + 0.6 * v * spot) + v * 0.20 * spot);
+    float shine = edge * (rim * EdgeGlow + extra.x * 0.6 * v * spot) + rim * v * 0.20 * spot * extra.y;
     // Thickness: a faint shadow a few pixels in, where the bent edge meets the flat middle.
-    float ring = (d - 3 * scale) / (2.2 * scale);
+    float ring = (d - 5 * scale) / (3.5 * scale);
     float dark = bend * 0.12 * exp(-ring * ring);
     col *= 1 - saturate(dark);
     col += (1 - col) * saturate(shine);
@@ -187,6 +195,7 @@ struct CB
     float rim, scale, opacity, bendMax;
     float tint[4];
     float pointer[4];
+    float extra[4];
 };
 static_assert(sizeof(CB) % 16 == 0, "constant buffer size");
 
@@ -240,6 +249,11 @@ struct Glass
     std::atomic<HWND> hwnd{ nullptr };
     std::wstring savePath;             // tests: the next picture into a .bmp
     std::atomic<bool> saveWanted{ false };
+    // A new size / place in its window (wg_resize, any thread): taken by the render thread at its next round.
+    std::atomic<bool> resizeWanted{ false };
+    std::atomic<int> newOffX{ 0 }, newOffY{ 0 }, newW{ 0 }, newH{ 0 };
+    float askedRadius = 0;             // the radius Wibn asked for (before it's kept to the size)
+    bool forceDraw = false;            // resized: drawn again at once from the picture it has
 
     // Render-thread only.
     bool ready = false;
@@ -602,7 +616,7 @@ static bool SetUp(Glass* g, Gpu* gpu)
     // The frost is worked out smaller (it's soft anyway): much less for the card to do.
     float s = g->look.sigma;
     g->k = s >= 6 ? 3 : s >= 3 ? 2 : 1;
-    g->margin = (int)std::ceil(g->look.bezel * g->look.bend * (1 + g->look.dispersion)) + 2 + (int)std::ceil(3 * s) + g->k;
+    g->margin = (int)std::ceil(g->look.reach * g->look.bend * (1 + g->look.dispersion)) + 2 + (int)std::ceil(3 * s) + g->k;
     int cw = g->w + 2 * g->margin, ch = g->h + 2 * g->margin;
     g->blurW = (UINT)((cw + g->k - 1) / g->k);
     g->blurH = (UINT)((ch + g->k - 1) / g->k);
@@ -682,7 +696,10 @@ static void Draw(Glass* g)
     cb.rim = g->look.rim; cb.scale = g->look.scale;
     cb.opacity = g->opacity.load(); cb.bendMax = g_bendMax;
     cb.tint[0] = g->look.tintR; cb.tint[1] = g->look.tintG; cb.tint[2] = g->look.tintB; cb.tint[3] = g->look.tintA;
-    cb.pointer[0] = g->lightX; cb.pointer[1] = g->lightY; cb.pointer[2] = g->lightOn;
+    cb.pointer[0] = g->lightX; cb.pointer[1] = g->lightY; cb.pointer[2] = g->lightOn; cb.pointer[3] = g->look.spot;
+    cb.extra[0] = g->look.rimSpot;
+    cb.extra[1] = g->look.faceLight;
+    cb.extra[2] = std::max(0.0f, g->look.reach);
 
     ID3D11ShaderResourceView* none = nullptr;
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -888,8 +905,32 @@ static void StepSlides()
     }
     // Moved now, waiting for Wibn's thread to take it: left for it to do when it got to it (it's busy as the bar
     // comes up), the bar's icons moved late and unevenly over the glass, and shook. Now they wait together.
+    //
+    // But not by waiting on Wibn's thread: a plain SetWindowPos on its windows waits until that thread has moved
+    // them, one bar after the other, and that thread is busy as the bars come up (their icons, the widgets, Start).
+    // With the taskbar, the clock's bar and the extra bars sliding together this thread lost every other frame and
+    // every glass stuttered (measured: 4 bars, 7 ms a round on average, up to 23). So the moves are only asked for
+    // (async, all at once), and the round waits for them at most 3 ms: nearly always they're there by then, and
+    // when Wibn's thread is busy longer the glass goes on smoothly instead of stopping with it.
+    if (g_slidNow.empty()) return;
     for (auto& s : g_slidNow)
-        SetWindowPos(s.owner, nullptr, s.x, s.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(s.owner, nullptr, s.x, s.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    LARGE_INTEGER t0, t, freq;
+    QueryPerformanceCounter(&t0);
+    QueryPerformanceFrequency(&freq);
+    for (;;)
+    {
+        bool all = true;
+        for (auto& s : g_slidNow)
+        {
+            RECT r{};
+            if (IsWindow(s.owner) && GetWindowRect(s.owner, &r) && (r.left != s.x || r.top != s.y)) { all = false; break; }
+        }
+        if (all) break;
+        QueryPerformanceCounter(&t);
+        if ((t.QuadPart - t0.QuadPart) * 1000.0 / freq.QuadPart >= 3.0) break;
+        Sleep(0);
+    }
 }
 
 /// One round for one glass: where its window is now, and a new picture if anything changed.
@@ -897,6 +938,28 @@ static void Step(Glass* g, bool paused)
 {
     if (!IsWindow(g->owner)) { if (g->shown) { ShowWindow(g->hwnd, SW_HIDE); g->shown = false; } return; }
     ULONGLONG now = GetTickCount64();
+    // A new size (the bar's piece grew or shrank: an app opened, the clock got wider). Its card things are made
+    // again for it, but it stays up and is drawn again right away from the picture it has: made from scratch
+    // instead, the bar showed its plain color until the screen changed again (the glass "went and came back").
+    bool resized = false;
+    if (g->resizeWanted.exchange(false))
+    {
+        int nw = g->newW.load(), nh = g->newH.load();
+        g->offX = g->newOffX.load(); g->offY = g->newOffY.load();
+        if (nw != g->w || nh != g->h)
+        {
+            g->w = nw; g->h = nh;
+            g->look.radius = std::min(g->askedRadius, std::min(nw, nh) / 2.0f);
+            if (g->ready && g->gpu)
+            {
+                bool was = g->drawnOnce;
+                if (!SetUp(g, g->gpu)) { g->state = -1; return; }
+                g->drawnOnce = was;
+                g->forceDraw = was;
+            }
+        }
+        resized = true;
+    }
     if (now - g->cloakCheckedAt > 250)
     {
         int cloaked = 0;
@@ -918,7 +981,7 @@ static void Step(Glass* g, bool paused)
     for (auto& s : g_slidNow)
         if (s.owner == g->owner) { wr.left = s.x; wr.top = s.y; break; }   // where it's being moved to this round
     int x = wr.left + g->offX, y = wr.top + g->offY;
-    bool moved = x != g->x || y != g->y;
+    bool moved = x != g->x || y != g->y || resized;
 
     // On which screen (and card) it is now.
     Output* o = OutputAt(x + g->w / 2, y + g->h / 2);
@@ -952,7 +1015,7 @@ static void Step(Glass* g, bool paused)
 
     RECT cap{ x - g->margin, y - g->margin, x + g->w + g->margin, y + g->h + g->margin };
     bool lighting = EaseLight(g);
-    bool want = !g->drawnOnce || moved || lighting || Touches(o->changed, cap) || std::fabs(opacity - g->drawnOpacity) > 0.002f || g->saveWanted;
+    bool want = !g->drawnOnce || moved || lighting || g->forceDraw || Touches(o->changed, cap) || std::fabs(opacity - g->drawnOpacity) > 0.002f || g->saveWanted;
     g->x = x; g->y = y;
     if (want && !paused)
     {
@@ -971,6 +1034,7 @@ static void Step(Glass* g, bool paused)
             return;
         }
         g->drawnOnce = true;
+        g->forceDraw = false;
         g->presentedRound = g_round;
         g->state = 1;
     }
@@ -1179,6 +1243,7 @@ extern "C"
         if (!owner || w < 2 || h < 2 || !look || !EnsureThread()) return nullptr;
         auto* g = new Glass();
         g->owner = owner; g->offX = offX; g->offY = offY; g->w = w; g->h = h; g->look = *look;
+        g->askedRadius = g->look.radius;
         g->look.radius = std::min(g->look.radius, std::min(w, h) / 2.0f);
         {
             std::lock_guard<std::mutex> l(g_lock);
@@ -1186,6 +1251,16 @@ extern "C"
         }
         SetEvent(g_wake);
         return g;
+    }
+
+    /// A new size and place in its window, without making it again (it stays on the screen meanwhile).
+    __declspec(dllexport) void wg_resize(void* p, int offX, int offY, int w, int h)
+    {
+        if (!p || w < 2 || h < 2) return;
+        auto* g = (Glass*)p;
+        g->newOffX = offX; g->newOffY = offY; g->newW = w; g->newH = h;
+        g->resizeWanted = true;
+        SetEvent(g_wake);
     }
 
     __declspec(dllexport) void wg_destroy(void* p)

@@ -581,7 +581,7 @@ namespace WinPlus
         {
             foreach (var cookies in new string?[] { null }.Concat(Browsers()))
             {
-                var args = new List<string> { "-J", "--no-warnings", "--encoding", "utf-8" };
+                var args = new List<string> { "-J", "--force-ipv4", "--no-warnings", "--encoding", "utf-8" };
                 args.AddRange(playlist ? new[] { "--yes-playlist", "-I", "1:10" } : new[] { "--no-playlist" });
                 using var jar = await AddCookiesAsync(args, cookies, "yt-dlp");
                 args.Add("--");
@@ -615,7 +615,7 @@ namespace WinPlus
             string error = "";
             foreach (var cookies in new string?[] { null }.Concat(Browsers()))
             {
-                var args = new List<string> { "-J", "--no-playlist", "--no-warnings", "--encoding", "utf-8" };
+                var args = new List<string> { "-J", "--force-ipv4", "--no-playlist", "--no-warnings", "--encoding", "utf-8" };
                 using var jar = await AddCookiesAsync(args, cookies, "yt-dlp");
                 args.Add("--");
                 args.Add(uri.ToString());
@@ -940,7 +940,7 @@ namespace WinPlus
             if (cut is Cut c) name += $" ({TimeName(c.Start)} - {TimeName(c.End)})";
             var args = new List<string>
             {
-                "--no-mtime", "--windows-filenames", "--no-part", "--newline",
+                "--no-mtime", "--windows-filenames", "--no-part", "--newline", "--force-ipv4",
                 "--encoding", "utf-8", "--color", "never",
                 "-P", temp,
                 "-o", name + ".%(ext)s",
@@ -1429,7 +1429,7 @@ namespace WinPlus
             int last = GetInt("UpdatedAt", 0);
             if (now - last < (force ? 60 : 24 * 60)) return false;
             SetInt("UpdatedAt", now);
-            await RunUpdateAsync(ExePath, "--update-to", "nightly");
+            await RunUpdateAsync(ExePath, "--force-ipv4", "--update-to", "nightly");
             if (File.Exists(GalleryPath)) await RunUpdateAsync(GalleryPath, "--update");
             return true;
         }

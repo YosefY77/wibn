@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -481,6 +481,14 @@ namespace WinPlus
         /// <summary>The mouse is on an open glass menu (or one of its submenus).</summary>
         public static bool MouseOverAny => Open.Any(m => m.IsMouseOver);
 
+        /// <summary>A glass menu is open now.</summary>
+        public static bool AnyOpen => Open.Count > 0;
+
+        /// <summary>The last menu <see cref="ShowInstead"/> opened (its owner can close it, e.g. a taskbar that hides).</summary>
+        public static GlassMenu? Last { get; private set; }
+
+        public bool IsClosed => _closed;
+
         public static void CloseAll()
         {
             foreach (var m in Open.ToList()) m.CloseIt();
@@ -516,7 +524,9 @@ namespace WinPlus
             try
             {
                 CloseAll();
-                new GlassMenu(entries).ShowAt(pt.X, pt.Y);
+                var m = new GlassMenu(entries);
+                Last = m;
+                m.ShowAt(pt.X, pt.Y);
                 return true;
             }
             catch (Exception ex) { CrashLog.Write("glass menu", ex); return false; }
@@ -640,12 +650,22 @@ namespace WinPlus
             if (_closed || !GlassSettings.Widgets.On) return;
             try
             {
-                // What's on the screen behind it (windows too, not only the wallpaper).
-                var glass = new LiquidGlass(this, _host, _card, new Thickness(0), 10, GlassSettings.Widgets, tint: Widgets.BackColor());
+                // What's on the screen behind it (windows too, not only the wallpaper), live like the bars' glass: a
+                // single picture taken as it opened sometimes had the menu itself in it (a dark menu with no glass).
+                var glass = new LiquidGlass(this, _host, _card, new Thickness(0), 10, GlassSettings.Widgets, tint: Widgets.BackColor(), live: true);
                 if (!glass.Available) return;
                 _glass = glass;
                 glass.LightBehindChanged += light => SetInk(light);
                 glass.Start();
+                // Its glass on the graphics card: let it show the moment it's up (looked at every frame for a moment).
+                long at = Environment.TickCount64;
+                EventHandler? watch = null;
+                watch = (_, _) =>
+                {
+                    if (_closed || _glass == null || _glass.ShowsNow() || Environment.TickCount64 - at > 600)
+                        CompositionTarget.Rendering -= watch;
+                };
+                CompositionTarget.Rendering += watch;
             }
             catch (Exception ex) { CrashLog.Write("desktop menu glass", ex); }
         }

@@ -1,0 +1,82 @@
+# Builds Wibn's Discord add-ons: the newest Vencord with the plugins in discord-mod/ and its updater off (with it on,
+# Vencord swaps itself for the official build, which has none of our plugins). The result goes to the release
+# "discord-mod"; Wibn checks it before adding an add-on and downloads it when it's newer than what's on the PC.
+name: Discord add-ons
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # every 6 hours: a new Vencord is picked up within that
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["discord-mod/**", ".github/workflows/discord-mod.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: discord-mod
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Newest Vencord
+        run: |
+          git clone --depth 1 https://github.com/Vendicated/Vencord.git vc
+          echo "VC_HASH=$(git -C vc rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "SRC_HASH=$(find discord-mod -type f -print0 | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-10)" >> "$GITHUB_ENV"
+
+      - name: Already built?
+        id: have
+        run: |
+          stamp=$(gh release download discord-mod -R "$GITHUB_REPOSITORY" -p stamp.txt -O - 2>/dev/null || true)
+          if [ "$stamp" = "$VC_HASH $SRC_HASH" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"; echo "Up to date: $stamp"
+          fi
+
+      - uses: pnpm/action-setup@v4
+        if: steps.have.outputs.skip != '1'
+        with:
+          package_json_file: vc/package.json
+
+      - uses: actions/setup-node@v4
+        if: steps.have.outputs.skip != '1'
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: vc/pnpm-lock.yaml
+
+      - name: Build
+        if: steps.have.outputs.skip != '1'
+        working-directory: vc
+        run: |
+          pnpm install --frozen-lockfile
+          mkdir -p src/userplugins
+          cp ../discord-mod/plugins/* src/userplugins/
+          (cd ../discord-mod/vcmod && find . -type f ! -name '*.patch' -exec cp --parents {} ../../vc/src/ \;)
+          git apply ../discord-mod/vcmod/hiro-mod.patch
+          pnpm build --standalone --disable-updater
+          pnpm buildWeb
+          grep -q AppleEmojis dist/renderer.js
+          unzip -p dist/extension-chrome.zip dist/Vencord.js | grep -q AppleEmojis
+
+      - name: Publish
+        if: steps.have.outputs.skip != '1'
+        run: |
+          mkdir out
+          cp vc/dist/patcher.js vc/dist/preload.js vc/dist/renderer.js vc/dist/renderer.css vc/dist/renderer.js.LEGAL.txt out/
+          cp vc/dist/extension-chrome.zip out/wibn-extension.zip   # the same build as a browser extension, for Dorion
+          echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $VC_HASH" > out/version.txt
+          echo "$VC_HASH $SRC_HASH" > out/stamp.txt
+          gh release view discord-mod -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create discord-mod -R "$GITHUB_REPOSITORY" --prerelease --title "Discord add-ons (Vencord build)" \
+              --notes "Built by the Discord add-ons workflow. Wibn downloads these files itself."
+          # version.txt last: Wibn only downloads once it changes, and by then every other file is the new one
+          gh release upload discord-mod -R "$GITHUB_REPOSITORY" $(ls out/* | grep -v version.txt) --clobber
+          gh release upload discord-mod -R "$GITHUB_REPOSITORY" out/version.txt --clobber

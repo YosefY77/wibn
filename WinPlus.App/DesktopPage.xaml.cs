@@ -34,7 +34,15 @@ namespace WinPlus
                 SelectionColor.Color = _pending;
                 if (EnabledBox.IsChecked != true) EnabledBox.IsChecked = true;  // picking turns it on
             };
+            FolderLockBox.IsChecked = FolderViews.Locked;
             _loading = false;
+        }
+
+        private void OnFolderLockChanged(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            try { FolderViews.Locked = FolderLockBox.IsChecked == true; }
+            catch (Exception ex) { CrashLog.Write("folder views", ex); }
         }
 
         private void UpdatePreview(uint argb)

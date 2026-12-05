@@ -76,6 +76,9 @@ namespace WinPlus
         internal CustomTaskbar.RECT ClockPlaced => _clockWin?.Placed ?? default;
         /// <summary>Where the clock's own bar is (or goes when it comes back), even while it's hidden.</summary>
         internal CustomTaskbar.RECT ClockSpot => _clockLast;
+        internal CustomTaskbar.RECT PlacedRect => _placed;
+        /// <summary>The clock is on a bar of its own, on the screen.</summary>
+        internal bool ClockOnItsOwn => ClockApart && _clockWin != null && _clockWin.IsVisible && _clockLast.Width > 0;
         /// <summary>Where the bar (its apps' piece) is, screen pixels (kept while it's hidden too).</summary>
         internal CustomTaskbar.RECT AppsSpot => _placed;
         /// <summary>Hidden only because the window in front is under it: the info bars beside it stay.</summary>
@@ -190,7 +193,9 @@ namespace WinPlus
                 _placed = r;
                 MoveWindow();
                 if (endsMoved) CustomTaskbar.WidgetsFollowSoon();
-                if (_slide == 0) RestartGlass();
+                // Just up: a new glass. Only longer or shorter (the dock as apps open): the glass takes the new size
+                // where it is (the live glass follows its window by itself), not away for a moment.
+                if (_slide == 0) { if (first) RestartGlass(); else ResizeGlassSoon(); }
             }
             // Full-screen apps (games, videos) often put themselves on top of everything too:
             // the bar keeps coming back above them while it's showing.
@@ -267,6 +272,7 @@ namespace WinPlus
             }
             menu.Items.Add(CoverToggle());
             menu.Items.Add(StreamsToggle());
+            menu.Items.Add(InkMenu());
             menu.Items.Add(new Separator());
             menu.Items.Add(Item(Lang.T("إعدادات تاسك بار Wibn"), () => (Application.Current as App)?.ShowTaskbarSettings(), "\uE713"));
             menu.Items.Add(Item(Lang.T("مدير المهام"), () => TaskbarApps.Launch("taskmgr.exe"), "\uE9D9"));
@@ -403,7 +409,7 @@ namespace WinPlus
 
         private ClockBar NewClockWindow()
         {
-            var w = new ClockBar { Foreground = Ink, FlowDirection = FlowDirection };   // the bar's text color (it changes with what's behind)
+            var w = new ClockBar { Foreground = TrayInk, FlowDirection = FlowDirection };   // its own text color (for what's behind it, see SetTrayInk)
             w.MouseRightButtonUp += (_, e) =>
             {
                 if (e.OriginalSource == _trayCard || e.OriginalSource is Grid or StackPanel) { ClockMenu(_trayCard!); e.Handled = true; }
@@ -439,7 +445,7 @@ namespace WinPlus
             if (!_clockOn && !_clockWin.IsVisible) return;   // hidden (full screen): only where it would go
             if (_clockWin.PlaceAt(r, ClockSlideDy(r)) && _clockSlide == 0)
             {
-                RestartGlass();
+                ResizeGlassSoon();   // (wider or narrower: its glass takes the new size, not made again)
                 CustomTaskbar.WidgetsFollowSoon();
             }
         }
@@ -451,12 +457,14 @@ namespace WinPlus
         {
             if (slide <= 0) return 0;
             bool top = r.Top - _monitor.Top < _monitor.Bottom - r.Bottom;
-            return top ? -(int)Math.Round((r.Bottom - _monitor.Top) * slide) : (int)Math.Round((_monitor.Bottom - r.Top) * slide);
+            int depth = _clockDepth > 0 ? _clockDepth : top ? r.Bottom - _monitor.Top : _monitor.Bottom - r.Top;   // as far as the other bars on its edge
+            return top ? -(int)Math.Round(depth * slide) : (int)Math.Round(depth * slide);
         }
 
         // The clock's own bar slides on its own: over a full-screen app the mouse at its edge brings only it.
         private bool _clockOn = true;
         private double _clockSlide, _clockFrom, _clockTo;
+        private int _clockDepth;   // how far it slides (pixels): as far as the other bars on its edge
         private SlideTimer? _clockClock;
 
         internal bool ClockShowing => _clockWin != null && _clockWin.IsVisible && !(_clockClock != null && _clockTo >= 1);
@@ -488,6 +496,7 @@ namespace WinPlus
             if (_clockClock != null ? _clockTo == to : _clockSlide == to) return;
             _clockHold = to < _clockSlide && _clockSlide >= 1 ? System.Diagnostics.Stopwatch.StartNew() : null;
             _clockFrom = _clockSlide;
+            _clockDepth = _clockLast.Width > 0 ? CustomTaskbar.SlideDepth(_clockLast, _monitor) : 0;   // one block with the other bars on its edge
             _clockTo = to;
             var run = new SlideTimer();
             _clockClock = run;
@@ -648,6 +657,16 @@ namespace WinPlus
 
         /// <summary>Up (or on its way up), not hidden or sliding down.</summary>
         internal bool Showing => _shown && !(_slideClock != null && _slideTo >= 1);
+        /// <summary>Just shown, it (or the clock's bar) still waits for its glass before it slides in.</summary>
+        internal bool ComingUp =>
+            (_slideClock != null && _slideTo < 1 && _slideHold != null && !GlassShows(this)) ||
+            (_clockClock != null && _clockTo < 1 && _clockHold != null && _clockWin != null && !GlassShows(_clockWin));
+
+        /// <summary>Start's gate opened: a slide in that was waiting starts now, with the menu.</summary>
+        internal void ReleaseHold()
+        {
+            if (_holdHooked) Hold(true);
+        }
 
         private void HideNow()
         {
@@ -655,7 +674,7 @@ namespace WinPlus
             _slide = 0;
             // A live glass stays on while it's hidden (it copies nothing then): stopped, it stopped the clock's
             // bar's glass too, and that came back late.
-            Hide(); _shown = false; TaskbarPreview.HideNow(); if (!LiquidGlass.LiveStream) StopGlass(); CloseFlyout();
+            Hide(); _shown = false; TaskbarPreview.HideNow(); CloseMyMenu(); if (!LiquidGlass.LiveStream) StopGlass(); CloseFlyout();
             if (_clockWin != null && !_clockOn) { StopClockSlide(); _clockSlide = 0; _clockWin.HideIt(); }
             else if (ClockShowing && (!LiquidGlass.LiveStream || _glasses.Count == 0)) RestartGlass();   // the clock's bar stays on its own: its glass again
         }
@@ -663,6 +682,7 @@ namespace WinPlus
         // ---- Sliding off the screen's edge (full screen) ------------------------------------------------
 
         private double _slide, _slideFrom, _slideTo;   // 0 = in its place, 1 = fully off the screen
+        private int _slideDepth;   // how far it slides (pixels): as far as the other bars on its edge
         private SlideTimer? _slideClock;
         private const double SlideMs = 170;
 
@@ -682,9 +702,11 @@ namespace WinPlus
         private void SlideTo(double to)
         {
             if (_slideClock != null ? _slideTo == to : _slide == to) return;
+            if (to >= 1) { CloseMyMenu(); TaskbarPreview.HideNow(); }   // hiding: its menu (and the windows' pictures) go with it
             // Coming in from off the screen: it waits (a moment at most) for its glass, so it slides in with it.
             _slideHold = to < _slide && _slide >= 1 ? System.Diagnostics.Stopwatch.StartNew() : null;
             _slideFrom = _slide;
+            _slideDepth = _placed.Width > 0 ? CustomTaskbar.SlideDepth(_placed, _monitor) : 0;   // one block with the other bars on its edge
             _slideTo = to;
             var run = new SlideTimer();
             _slideClock = run;
@@ -726,17 +748,24 @@ namespace WinPlus
             CompositionTarget.Rendering += HoldFrame;
         }
 
-        private void HoldFrame(object? sender, EventArgs e)
+        private void HoldFrame(object? sender, EventArgs e) => Hold(false);
+
+        /// <summary>
+        /// The waiting slides in start once their glass shows (or after a moment). While Start is coming up they wait
+        /// for its gate instead, and then start right away (force), together with the menu and the other bars.
+        /// </summary>
+        private void Hold(bool force)
         {
+            if (!force && StartMenuWindow.BarsGate) return;
             if (_slideHold != null && _slideClock is { } run
-                && (GlassShows(this) || _slideHold.ElapsedMilliseconds >= GlassWaitMs))
+                && (force || GlassShows(this) || _slideHold.ElapsedMilliseconds >= GlassWaitMs))
             {
                 _slideHold = null;
                 run.Restart();
                 StartSlide(run);
             }
             if (_clockHold != null && _clockClock is { } crun
-                && (_clockWin == null || GlassShows(_clockWin) || _clockHold.ElapsedMilliseconds >= GlassWaitMs))
+                && (force || _clockWin == null || GlassShows(_clockWin) || _clockHold.ElapsedMilliseconds >= GlassWaitMs))
             {
                 _clockHold = null;
                 crun.Restart();
@@ -780,7 +809,8 @@ namespace WinPlus
         }
 
         // While sliding: only moved (it's already on top; putting it on top again each frame was work for nothing).
-        private const uint SlideFlags = SWP_NOACTIVATE | 0x4 /* NOZORDER */ | 0x1 /* NOSIZE */;
+        // ASYNCWINDOWPOS: the slide thread only asks; waiting on the window thread for each bar lost frames (see glass.cpp StepSlides).
+        private const uint SlideFlags = SWP_NOACTIVATE | 0x4 /* NOZORDER */ | 0x1 /* NOSIZE */ | 0x4000 /* ASYNCWINDOWPOS */;
 
         /// <summary>The window at its place, pushed toward the screen's edge as far as it's slid.</summary>
         private void MoveWindow(uint flags = 0)
@@ -798,9 +828,10 @@ namespace WinPlus
             int dx = 0, dy = 0;
             if (slide > 0)
             {
-                if (!_vertical) dy = _top ? -(int)Math.Round((r.Bottom - _monitor.Top) * slide) : (int)Math.Round((_monitor.Bottom - r.Top) * slide);
-                else if (r.Left - _monitor.Left < _monitor.Right - r.Right) dx = -(int)Math.Round((r.Right - _monitor.Left) * slide);
-                else dx = (int)Math.Round((_monitor.Right - r.Left) * slide);
+                int D(int own) => (int)Math.Round((_slideDepth > 0 ? _slideDepth : own) * slide);   // as far as the other bars on its edge
+                if (!_vertical) dy = _top ? -D(r.Bottom - _monitor.Top) : D(_monitor.Bottom - r.Top);
+                else if (r.Left - _monitor.Left < _monitor.Right - r.Right) dx = -D(r.Right - _monitor.Left);
+                else dx = D(_monitor.Right - r.Left);
             }
             return (r.Left + dx, r.Top + dy);
         }
@@ -1153,7 +1184,7 @@ namespace WinPlus
             var start = new StackPanel { Orientation = orient, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             if (CustomTaskbar.StartButton) start.Children.Add(StartButton());
             if (CustomTaskbar.SearchButton)
-                start.Children.Add(SmallButton("", Lang.T("البحث"), () => KeyPress.Send(KeyPress.LWin, KeyPress.S)));
+                { Border? search = null; search = SmallButton("", Lang.T("البحث"), () => ShellFlyout.Open(search!, KeyPress.LWin, KeyPress.S)); start.Children.Add(search); }
             if (CustomTaskbar.TaskViewButton)
                 start.Children.Add(SmallButton("", Lang.T("عرض المهام"), () => KeyPress.Send(KeyPress.LWin, KeyPress.Tab)));
 
@@ -1192,8 +1223,8 @@ namespace WinPlus
                 StylePiece(_trayCard, 1);
                 _appsCard.HorizontalAlignment = center ? HorizontalAlignment.Center : HorizontalAlignment.Left;
                 // A piece that grows or shrinks (an app opened) gets its glass redone for its new size.
-                _appsCard.SizeChanged += (_, _) => { if (CustomTaskbar.Look == 0) RestartGlass(); };
-                _trayCard.SizeChanged += (_, _) => { if (CustomTaskbar.Look == 0) RestartGlass(); };
+                _appsCard.SizeChanged += (_, _) => { if (CustomTaskbar.Look == 0) ResizeGlassSoon(); };
+                _trayCard.SizeChanged += (_, _) => { if (CustomTaskbar.Look == 0) ResizeGlassSoon(); };
                 if (center)
                 {
                     _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1401,7 +1432,7 @@ namespace WinPlus
             var t = new TextBlock
             {
                 Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size,
-                Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,   // (its window's text color)
             };
             double s = ButtonSize;
             var b = ButtonFrame(t, _vertical ? s : Math.Max(28, s - 6), s);
@@ -1416,8 +1447,13 @@ namespace WinPlus
             var logo = StartLogo.Build(CustomTaskbar.StartIcon, CustomTaskbar.StartColor, IconPx * 0.98);
             var b = ButtonFrame(logo, ButtonSize, ButtonSize);
             b.ToolTip = Lang.T("ابدأ");
-            b.MouseLeftButtonUp += (_, e) => { KeyPress.Send(KeyPress.LWin); e.Handled = true; };
-            b.MouseRightButtonUp += (_, e) => { KeyPress.Send(KeyPress.LWin, KeyPress.X); e.Handled = true; };
+            b.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (StartMenu.Running) StartMenu.Toggle();   // Wibn's own Start menu
+                else ShellFlyout.Open(b, KeyPress.LWin);
+            };
+            b.MouseRightButtonUp += (_, e) => { ShellFlyout.Open(b, KeyPress.LWin, KeyPress.X); e.Handled = true; };
             return b;
         }
 
@@ -1427,15 +1463,15 @@ namespace WinPlus
         /// <summary>The keyboard language (ENG / ARA) like Windows shows it; a click switches it.</summary>
         private Border LangButton()
         {
-            _lang = new TextBlock { FontSize = 12, Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
-            _region = new TextBlock { FontSize = 10, Foreground = Ink, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
+            _lang = new TextBlock { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
+            _region = new TextBlock { FontSize = 10, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
             stack.Children.Add(_lang);
             if (ButtonSize >= 32) stack.Children.Add(_region);
             var b = ButtonFrame(stack, double.NaN, ButtonSize);
             if (_vertical) { b.Width = ButtonSize; b.Height = double.NaN; stack.Margin = new Thickness(0, 4, 0, 4); }
             b.ToolTip = Lang.T("لغة الكيبورد (كليك عشان تغيّرها)");
-            b.MouseLeftButtonUp += (_, e) => { KeyPress.Send(KeyPress.LWin, KeyPress.Space); e.Handled = true; };
+            b.MouseLeftButtonUp += (_, e) => { ShellFlyout.Open(b, KeyPress.LWin, KeyPress.Space); e.Handled = true; };
             _langButton = b;
             InputLang.Touch();
             ShowLang();
@@ -1455,7 +1491,7 @@ namespace WinPlus
             var icons = new StackPanel { Orientation = _vertical ? Orientation.Vertical : Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             TextBlock G() => new()
             {
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15, Foreground = Ink,
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15,
                 Margin = _vertical ? new Thickness(0, 2, 0, 2) : new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight,
             };
@@ -1466,22 +1502,22 @@ namespace WinPlus
             var b = ButtonFrame(icons, double.NaN, ButtonSize);
             b.Padding = new Thickness(4, 0, 4, 0);
             if (_vertical) { b.Width = ButtonSize; b.Height = double.NaN; b.Padding = new Thickness(0, 4, 0, 4); }
-            b.MouseLeftButtonUp += (_, e) => { KeyPress.Send(KeyPress.LWin, KeyPress.A); e.Handled = true; };
+            b.MouseLeftButtonUp += (_, e) => { QuickPanel.Toggle(b); e.Handled = true; };   // Wibn's quick settings, beside the bar
             b.MouseWheel += (_, e) => { Status.ChangeVolume(e.Delta > 0 ? 0.02f : -0.02f); e.Handled = true; };
             return b;
         }
 
         private Border ClockButton()
         {
-            _time = new TextBlock { FontSize = 12, Foreground = Ink, HorizontalAlignment = _vertical ? HorizontalAlignment.Center : HorizontalAlignment.Right, FlowDirection = FlowDirection.LeftToRight };
-            _date = new TextBlock { FontSize = 12, Foreground = Ink, HorizontalAlignment = _vertical ? HorizontalAlignment.Center : HorizontalAlignment.Right, FlowDirection = FlowDirection.LeftToRight };
+            _time = new TextBlock { FontSize = 12, HorizontalAlignment = _vertical ? HorizontalAlignment.Center : HorizontalAlignment.Right, FlowDirection = FlowDirection.LeftToRight };
+            _date = new TextBlock { FontSize = 12, HorizontalAlignment = _vertical ? HorizontalAlignment.Center : HorizontalAlignment.Right, FlowDirection = FlowDirection.LeftToRight };
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
             stack.Children.Add(_time);
             if (CustomTaskbar.ShowDate && ButtonSize >= 32) stack.Children.Add(_date);
             if (_vertical) { stack.Margin = new Thickness(0, 4, 0, 4); _time.FontSize = 11; _date.FontSize = 10; }
             var b = ButtonFrame(stack, double.NaN, ButtonSize);
             if (_vertical) { b.Width = ButtonSize + 8; b.Height = double.NaN; }
-            b.MouseLeftButtonUp += (_, e) => { KeyPress.Send(KeyPress.LWin, KeyPress.N); e.Handled = true; };
+            b.MouseLeftButtonUp += (_, e) => { ShellFlyout.Open(b, KeyPress.LWin, KeyPress.N); e.Handled = true; };
             _clock = b;
             return b;
         }
@@ -1697,10 +1733,27 @@ namespace WinPlus
         {
             TaskbarPreview.HideNow();
             menu.PlacementTarget = target;
-            if (atMouse) { menu.Placement = PlacementMode.MousePoint; GlassMenu.OpenMenu(menu); return; }   // where the right-click was
-            menu.Placement = _vertical ? PlacementMode.Right : _top ? PlacementMode.Bottom : PlacementMode.Top;
-            if (_vertical && FlowDirection == FlowDirection.RightToLeft) menu.Placement = PlacementMode.Left;
+            if (atMouse) menu.Placement = PlacementMode.MousePoint;   // where the right-click was
+            else
+            {
+                menu.Placement = _vertical ? PlacementMode.Right : _top ? PlacementMode.Bottom : PlacementMode.Top;
+                if (_vertical && FlowDirection == FlowDirection.RightToLeft) menu.Placement = PlacementMode.Left;
+            }
+            _wpfMenu = menu;
             GlassMenu.OpenMenu(menu);
+            _glassMenu = menu.IsOpen ? null : GlassMenu.Last;
+        }
+
+        // The bar's own right-click menu: it goes away with the bar when the bar hides.
+        private GlassMenu? _glassMenu;
+        private ContextMenu? _wpfMenu;
+
+        private void CloseMyMenu()
+        {
+            if (_glassMenu is { IsClosed: false } g) g.CloseIt();
+            _glassMenu = null;
+            if (_wpfMenu is { IsOpen: true } w) w.IsOpen = false;
+            _wpfMenu = null;
         }
 
         /// <summary>"Hide when a window is under it", on or off (in the bar's and the clock's menus).</summary>
@@ -1721,6 +1774,37 @@ namespace WinPlus
             return i;
         }
 
+        /// <summary>The text and icons' color on every bar, from any bar's menu: by itself, or one of a few colors
+        /// (any other color on the Taskbar page).</summary>
+        internal static MenuItem InkMenu()
+        {
+            var menu = new MenuItem { Header = Lang.T("لون الكتابة والأيقونات") };
+            menu.Icon = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13 };
+            int now = CustomTaskbar.InkColor;
+            var auto = Item(Lang.T("تلقائي (حسب اللي وراه)"), () => CustomTaskbar.InkColor = -1);
+            auto.IsCheckable = true;
+            auto.IsChecked = now < 0;
+            menu.Items.Add(auto);
+            menu.Items.Add(new Separator());
+            foreach (var (name, rgb) in InkColors)
+            {
+                int value = rgb;
+                var i = new MenuItem { Header = Lang.T(name), IsCheckable = true, IsChecked = now == value };
+                i.Icon = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)) };
+                i.Click += (_, _) => CustomTaskbar.InkColor = value;
+                menu.Items.Add(i);
+            }
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item(Lang.T("لون ثاني…"), () => (Application.Current as App)?.ShowTaskbarSettings()));
+            return menu;
+        }
+
+        internal static readonly (string Name, int Rgb)[] InkColors =
+        {
+            ("أبيض", 0xF5F5F7), ("أسود", 0x1C1C1E), ("أزرق", 0x4C8DFF), ("أخضر", 0x34C759),
+            ("أحمر", 0xFF453A), ("ذهبي", 0xFFD60A), ("وردي", 0xFF6BB5), ("بنفسجي", 0xBF5AF2),
+        };
+
         /// <summary>"Show in streams", on or off (the bar's, the clock's and the info bars' menus).</summary>
         internal static MenuItem StreamsToggle()
         {
@@ -1736,6 +1820,7 @@ namespace WinPlus
             menu.Items.Add(LockToggle());
             menu.Items.Add(CoverToggle());
             menu.Items.Add(StreamsToggle());
+            menu.Items.Add(InkMenu());
             menu.Items.Add(new Separator());
             menu.Items.Add(Item(Lang.T("إعدادات تاسك بار Wibn"), () => (Application.Current as App)?.ShowTaskbarSettings(), ""));
             menu.Items.Add(Item(Lang.T("مدير المهام"), () => TaskbarApps.Launch("taskmgr.exe"), ""));
@@ -1785,10 +1870,44 @@ namespace WinPlus
             return IntPtr.Zero;
         }
 
+        private bool _lightNow;   // what the glass last said is behind
+
+        /// <summary>It was away because the PC was left alone (CustomTaskbar.IdleHidden): it slides back in.</summary>
+        internal bool IdleBack;
+
+        /// <summary>The text color chosen (or back to by itself): everything in it now, "white" icons too.</summary>
+        internal void ReInk()
+        {
+            SetInk(_lightNow);
+            _signature = "";   // the app buttons again, with their icons in the new color
+            RefreshApps();
+            RefreshTray();
+        }
+
+        /// <summary>
+        /// The clock's own bar's text color (on its own edge, e.g. at the top): for what's behind its own glass. It
+        /// had the apps' bar's: dark over a light page at the bottom, so at the top over a dark one it couldn't be read.
+        /// With the clock beside the apps it's the same as <see cref="Ink"/>.
+        /// </summary>
+        internal readonly SolidColorBrush TrayInk = new(Colors.White);
+        private bool? _trayLight;   // what the clock's own bar's glass last said is behind (null: none yet)
+
+        private static Color InkFor(bool lightBehind) =>
+            CustomTaskbar.FixedInk ?? (lightBehind ? Color.FromRgb(0x1C, 0x1C, 0x1E) : Color.FromRgb(0xF5, 0xF5, 0xF7));
+
+        private void SetTrayInk(bool lightBehind)
+        {
+            _trayLight = lightBehind;
+            TrayInk.Color = InkFor(lightBehind);
+        }
+
         internal void SetInk(bool lightBehind)
         {
-            var ink = lightBehind ? Color.FromRgb(0x1C, 0x1C, 0x1E) : Color.FromRgb(0xF5, 0xF5, 0xF7);
+            _lightNow = lightBehind;
+            var ink = InkFor(lightBehind);
             Ink.Color = ink;
+            // The clock's own bar keeps its own (once its glass said); beside the apps it's the same.
+            TrayInk.Color = _clockWin != null ? InkFor(_trayLight ?? false) : ink;
             Hover.Color = Color.FromArgb(0x24, ink.R, ink.G, ink.B);
             Pressed.Color = Color.FromArgb(0x16, ink.R, ink.G, ink.B);
             ActiveBack.Color = Color.FromArgb(0x18, ink.R, ink.G, ink.B);
@@ -1841,6 +1960,36 @@ namespace WinPlus
             _glassSoon.Start();
         }
 
+        private bool _resizeQueued;
+
+        /// <summary>
+        /// A piece grew or shrank (an app opened or closed, the clock got wider): its glass takes the new size where
+        /// it is, once the layout is done. Made again instead, it was away for a moment each time (the bar showed its
+        /// plain color until the new glass got a picture): the glass "went and came back".
+        /// </summary>
+        private void ResizeGlassSoon()
+        {
+            if (_resizeQueued) return;
+            _resizeQueued = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _resizeQueued = false;
+                if (CustomTaskbar.Look != 0) return;
+                if (_glasses.Count == 0 || _glassSoon.IsEnabled) { RestartGlass(); return; }
+                foreach (var (window, host, piece) in GlassPieces())
+                {
+                    var g = _glasses.FirstOrDefault(x => x.Target == piece);
+                    if (g == null)
+                    {
+                        if (piece.ActualWidth >= 4) { RestartGlass(); return; }   // a piece that had none: all again
+                        continue;
+                    }
+                    Point at = piece.TranslatePoint(new Point(0, 0), host);
+                    if (!g.Resize(new Thickness(at.X, at.Y, 0, 0))) { RestartGlass(); return; }
+                }
+            }), DispatcherPriority.Loaded);
+        }
+
         /// <summary>Streaming stopped: the glass drawn the old way meanwhile goes back on the graphics card.</summary>
         private void OnGpuBack()
         {
@@ -1867,6 +2016,7 @@ namespace WinPlus
             foreach (var g in _glasses) g.Dispose();
             _glasses.Clear();
             _wallpaper.Stop();
+            _trayLight = null;   // (its new glass tells again)
         }
 
         private void StartGlass()
@@ -1898,8 +2048,13 @@ namespace WinPlus
                                                 tint: CustomTaskbar.GlassTint(), live: true);
                     if (!glass.Available) { _noGlass = true; return; }   // stays the plain color
                     _glasses.Add(glass);
-                    if (first) glass.LightBehindChanged += light => SetInk(light);   // the apps' piece sets the icons' color
-                    first = false;
+                    if (_clockWin != null && window == _clockWin)
+                        glass.LightBehindChanged += light => SetTrayInk(light);   // the clock's own bar: for what's behind it there
+                    else if (first)
+                    {
+                        glass.LightBehindChanged += light => SetInk(light);   // the apps' piece sets the icons' color
+                        first = false;
+                    }
                     glass.Start();
                 }
                 if (_glasses.Count > 0) _wallpaper.Start();
@@ -1941,7 +2096,7 @@ namespace WinPlus
         private readonly Border _line = new() { CornerRadius = new CornerRadius(1.5) };
         private readonly TextBlock _label = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) };
         private string _iconFor = "";
-        private bool _iconWhite;
+        private Color? _iconTint;   // the color its "white" icon is in (null = its own colors)
         // Unread messages (from the window's name, like "(3) Discord"): a red dot or count at the icon's corner.
         private readonly Border _badge = new()
         {
@@ -2007,7 +2162,9 @@ namespace WinPlus
 
             MouseEnter += (_, _) => { FadeHover(true); if (Group?.Windows.Count > 0) _hover.Start(); else ToolTip = Group?.Name; };
             MouseLeave += (_, _) => { FadeHover(false); _hover.Stop(); Paint(); TaskbarPreview.HideSoon(); };
-            _hover.Tick += (_, _) => { _hover.Stop(); if (IsMouseOver && !_dragging) ShowPreview(); };
+            _hover.Tick += (_, _) => { _hover.Stop(); if (IsMouseOver && !_dragging && !GlassMenu.AnyOpen) ShowPreview(); };
+            // Right-click: the windows' pictures never come up over its menu.
+            PreviewMouseRightButtonDown += (_, _) => { _hover.Stop(); TaskbarPreview.HideNow(); };
             MouseLeftButtonDown += OnDown;
             MouseMove += OnMove;
             MouseLeftButtonUp += OnUp;
@@ -2029,15 +2186,15 @@ namespace WinPlus
         public void Show(TaskbarApps.Group g, IntPtr foreground)
         {
             Group = g;
-            bool white = CustomTaskbar.WhiteIcons;
-            if (_iconFor != g.IconSource || _iconWhite != white)
+            Color? tint = CustomTaskbar.WhiteIcons ? CustomTaskbar.FixedInk ?? Colors.White : null;
+            if (_iconFor != g.IconSource || _iconTint != tint)
             {
                 var img = TaskbarApps.Icon(g.IconSource, g.Windows.FirstOrDefault()?.Hwnd ?? IntPtr.Zero);
                 if (img != null)
                 {
                     _iconFor = g.IconSource;
-                    _iconWhite = white;
-                    _icon.Source = white ? TaskbarApps.Whiten(img) : img;
+                    _iconTint = tint;
+                    _icon.Source = tint is { } t ? TaskbarApps.Tint(img, t) : img;
                 }
                 // None yet: the icon it had stays (never an empty button) and it's asked again on the next refresh.
             }
@@ -2077,7 +2234,7 @@ namespace WinPlus
 
         private void ShowPreview()
         {
-            if (Group == null || Group.Windows.Count == 0) return;
+            if (Group == null || Group.Windows.Count == 0 || GlassMenu.AnyOpen) return;
             TaskbarPreview.ShowFor(this, _bar, Group);
         }
 
@@ -2153,10 +2310,12 @@ namespace WinPlus
             }
             else
             {
-                // Several windows: a click brings them all up, the next click minimizes them all
-                // (one of them is picked from the pictures over the button).
+                // Several windows: a click brings them all up over every other window, the next click minimizes
+                // them all (one of them is picked from the pictures over the button). Only "all up" when they really
+                // are all on top: one in front with the others behind other apps' windows still brings them up.
                 TaskbarPreview.HideNow();
-                bool up = g.Windows.Any(w => w.Hwnd == fg) && g.Windows.Any(w => !TaskbarApps.IsMinimized(w.Hwnd));
+                var hwnds = g.Windows.Select(w => w.Hwnd).ToList();
+                bool up = hwnds.Contains(fg) && TaskbarApps.AllOnTop(hwnds);
                 if (up) foreach (var w in g.Windows) TaskbarApps.Minimize(w.Hwnd);
                 else TaskbarApps.ShowAll(g.Windows.Select(w => w.Hwnd).ToList());
             }
@@ -2166,16 +2325,35 @@ namespace WinPlus
         private void Menu()
         {
             if (Group == null) return;
+            _hover.Stop();
+            TaskbarPreview.HideNow();
             var g = Group;
             var menu = TaskbarBar.NewMenu();
+            // Its recent files (Windows' jump list), opened with the app itself when it's a normal program.
+            List<TaskbarAppMenu.Recent> recent = new();
+            try { recent = TaskbarAppMenu.RecentFiles(g); } catch (Exception ex) { CrashLog.Write("taskbar recent", ex); }
+            string? program = TaskbarAppMenu.ProgramOf(g);
+            if (TaskbarAppMenu.RecentMenu(recent, program) is { } sub)
+            {
+                menu.Items.Add(sub);
+                menu.Items.Add(new Separator());
+            }
             menu.Items.Add(TaskbarBar.Item(g.Name, () => TaskbarApps.Launch(g.Launch)));
+            if (TaskbarAppMenu.CanRunAsAdmin(g))
+                menu.Items.Add(TaskbarBar.Item(Lang.T("شغّل كمسؤول"), () => TaskbarAppMenu.RunAsAdmin(g), ""));
+            if (program != null)
+                menu.Items.Add(TaskbarBar.Item(Lang.T("افتح مكان الملف"), () => TaskbarAppMenu.OpenLocation(g), ""));
             if (g.Pin != null)
                 menu.Items.Add(TaskbarBar.Item(Lang.T("شيله من التاسك بار"), () => { TaskbarApps.Unpin(g.Pin); CustomTaskbar.RefreshAll(); }, ""));
             else
                 menu.Items.Add(TaskbarBar.Item(Lang.T("ثبّته في التاسك بار"), () => { TaskbarApps.PinGroup(g); CustomTaskbar.RefreshAll(); }, ""));
+            if (program != null)
+                menu.Items.Add(TaskbarBar.Item(Lang.T("الخصائص"), () => TaskbarAppMenu.Properties(g), ""));
             if (g.Windows.Count > 0)
             {
                 menu.Items.Add(new Separator());
+                if (TaskbarAppMenu.CanEndTask(g))
+                    menu.Items.Add(TaskbarBar.Item(Lang.T("إنهاء المهمة"), () => TaskbarAppMenu.EndTask(g), ""));
                 if (g.Windows.Count == 1)
                     menu.Items.Add(TaskbarBar.Item(Lang.T("سكّر النافذة"), () => TaskbarApps.Close(g.Windows[0].Hwnd), ""));
                 else
@@ -2202,7 +2380,7 @@ namespace WinPlus
             Background = Brushes.Transparent;
             Width = onBar ? (bar.Vertical ? size : Math.Max(24, size * 0.72)) : size;
             Height = onBar ? (bar.Vertical ? Math.Max(24, size * 0.72) : size) : size;
-            var img = new Image { Source = CustomTaskbar.WhiteIcons ? TaskbarApps.Whiten(icon.Image) : icon.Image, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var img = new Image { Source = CustomTaskbar.WhiteIcons ? TaskbarApps.Tint(icon.Image, CustomTaskbar.FixedInk ?? Colors.White) : icon.Image, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             Child = img;
             if (!string.IsNullOrWhiteSpace(icon.Tip) && (icon.ShowTip || icon.Version < 4)) ToolTip = icon.Tip;
@@ -2290,6 +2468,36 @@ namespace WinPlus
                 }
                 catch { _device = null; }
             }
+        }
+
+        public static void SetVolume(float to)
+        {
+            try
+            {
+                if (_device == null) Update();
+                if (_device == null) return;
+                var v = _device.AudioEndpointVolume;
+                v.MasterVolumeLevelScalar = Math.Clamp(to, 0f, 1f);
+                if (v.Mute && to > 0) v.Mute = false;
+                Volume = v.MasterVolumeLevelScalar;
+                Muted = v.Mute;
+                Updated?.Invoke();
+            }
+            catch { }
+        }
+
+        public static void ToggleMute()
+        {
+            try
+            {
+                if (_device == null) Update();
+                if (_device == null) return;
+                var v = _device.AudioEndpointVolume;
+                v.Mute = !v.Mute;
+                Muted = v.Mute;
+                Updated?.Invoke();
+            }
+            catch { }
         }
 
         public static void ChangeVolume(float by)

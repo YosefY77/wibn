@@ -275,17 +275,23 @@ namespace WinPlus
             foreach (var w in _wraps) w.Children.Clear();
             _tiles.Children.Clear();
             _wraps.Clear();
-            // Grouped by kind, in the order the user put the kinds in; a kind with nothing in it doesn't show.
-            var kindOf = shown.Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(p => p, DesktopKinds.Of, StringComparer.OrdinalIgnoreCase);
+            // The pinned ones on top, then grouped by kind, in the order the user put the kinds in; a section with
+            // nothing in it doesn't show. A folded section shows only its title (all open while searching).
+            var shownSet = new HashSet<string>(shown, StringComparer.OrdinalIgnoreCase);
+            var pinned = DesktopKinds.Pinned.Where(shownSet.Contains).ToList();
+            var pinnedSet = new HashSet<string>(pinned, StringComparer.OrdinalIgnoreCase);
+            var rest = shown.Where(p => !pinnedSet.Contains(p)).ToList();
+            var kindOf = rest.Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(p => p, DesktopKinds.Of, StringComparer.OrdinalIgnoreCase);
+            var sections = new List<(string Id, string Name, string Icon, List<string> Items)>();
+            if (pinned.Count > 0) sections.Add((DesktopKinds.PinnedId, "المثبتة", "", pinned));
             foreach (var kind in DesktopKinds.Order)
+                sections.Add((kind.Id, kind.Name, kind.Icon, rest.Where(p => kindOf[p] == kind.Id).ToList()));
+            foreach (var (id, kindName, icon, mine) in sections)
             {
-                var mine = shown.Where(p => kindOf[p] == kind.Id).ToList();
                 if (mine.Count == 0) continue;
-                var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, _tiles.Children.Count == 0 ? 0 : 10, 0, 2) };
-                title.Children.Add(new TextBlock { Text = kind.Icon, FontFamily = IconFont, FontSize = 12, Foreground = _muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-                title.Children.Add(new TextBlock { Text = Lang.T(kind.Name), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = _muted, VerticalAlignment = VerticalAlignment.Center });
-                title.Children.Add(new TextBlock { Text = mine.Count.ToString(), FontSize = 11.5, Foreground = _muted, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
-                _tiles.Children.Add(title);
+                bool folded = q.Length == 0 && DesktopKinds.IsFolded(id);
+                _tiles.Children.Add(SectionTitle(id, kindName, icon, mine.Count, folded, _tiles.Children.Count == 0));
+                if (folded) continue;
                 var wrap = new WrapPanel { ItemWidth = _itemWidth };
                 foreach (var path in mine)
                 {
@@ -299,6 +305,40 @@ namespace WinPlus
             _count.Text = Lang.F("{0} عنصر", _items.Count);
             _empty.Text = _items.Count == 0 ? Lang.T("سطح المكتب فاضي") : Lang.T("ما فيه شي بهالاسم");
             _empty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>A section's title: a triangle that folds or opens it (a click anywhere on the title), its icon, name and count.</summary>
+        private Border SectionTitle(string id, string kindName, string icon, int count, bool folded, bool first)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            // ▼ open; folded it points along the text (left in Arabic, right in English: the panel is mirrored).
+            var arrow = new TextBlock
+            {
+                Text = "▼", FontSize = 8, Foreground = _muted, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0), RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(folded ? -90 : 0),
+            };
+            row.Children.Add(arrow);
+            row.Children.Add(new TextBlock { Text = icon, FontFamily = IconFont, FontSize = 12, Foreground = _muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            row.Children.Add(new TextBlock { Text = Lang.T(kindName), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = _muted, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = count.ToString(), FontSize = 11.5, Foreground = _muted, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
+            var title = new Border
+            {
+                Child = row, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(2, first ? 0 : 8, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ToolTip = Lang.T(folded ? "اضغط عشان تفتحها" : "اضغط عشان تخفيها"),
+            };
+            title.MouseEnter += (_, _) => title.Background = _hover;
+            title.MouseLeave += (_, _) => title.Background = Brushes.Transparent;
+            title.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (_search.Text.Trim().Length > 0) return;   // while searching every section is open
+                DesktopKinds.ToggleFold(id);
+                Fill();
+            };
+            return title;
         }
 
         /// <summary>As many columns as fit, each as wide as the width shared out between them.</summary>
@@ -323,7 +363,8 @@ namespace WinPlus
             {
                 Point at = _card.TranslatePoint(new Point(0, 0), _host);
                 var glass = new LiquidGlass(this, _host, _card, new Thickness(at.X, at.Y, 0, 0), 16, GlassSettings.Widgets,
-                                            tint: Widgets.BackColor(), live: true);   // the screen behind (windows too), even while dragged
+                                            tint: Widgets.BackColor(), live: true,   // the screen behind (windows too), even while dragged
+                                            shine: 0.2);   // a big card: the widgets' edge light and mouse light were too strong on it
                 if (!glass.Available) { ShowPlain(); return; }
                 _glass = glass;
                 _card.BorderBrush = GlassEdge;
@@ -481,11 +522,69 @@ namespace WinPlus
             stack.Children.Add(name);
             var tile = new Border
             {
-                Padding = new Thickness(6, 10, 6, 8), Margin = new Thickness(3), CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(5, 9, 5, 7), Margin = new Thickness(3), CornerRadius = new CornerRadius(10),
                 Background = Brushes.Transparent, Child = stack, Cursor = Cursors.Hand, ToolTip = Path.GetFileName(path),
+                BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent,
             };
-            tile.MouseEnter += (_, _) => tile.Background = _hover;
-            tile.MouseLeave += (_, _) => tile.Background = Brushes.Transparent;
+
+            // Under the mouse the tile lights up like the liquid glass: a faint shine all along its edge,
+            // much brighter where the mouse is (it follows it), and a soft light on the glass under it.
+            // Its icon grows a little. Only then: nothing costs anything at rest.
+            var grow = new ScaleTransform(1, 1);
+            image.RenderTransformOrigin = new Point(0.5, 0.5);
+            image.RenderTransform = grow;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var fast = new Duration(TimeSpan.FromMilliseconds(140));
+            RadialGradientBrush? rimLight = null, spotLight = null;
+            void Follow(Point at)
+            {
+                if (rimLight == null || spotLight == null) return;
+                rimLight.Center = rimLight.GradientOrigin = at;
+                spotLight.Center = spotLight.GradientOrigin = at;
+            }
+            void Light(bool on, Point at = default)
+            {
+                if (on)
+                {
+                    double rim = Math.Clamp(GlassSettings.SharedRim, 0, 100) / 100.0;   // the glass's own "rim shine"
+                    byte edgeBase = (byte)(0x30 + 0x40 * rim), edgeSpot = (byte)Math.Min(255, 0x90 + 0x70 * rim);
+                    rimLight = new RadialGradientBrush
+                    {
+                        MappingMode = BrushMappingMode.Absolute, RadiusX = 70, RadiusY = 70,
+                        GradientStops =
+                        {
+                            new GradientStop(Color.FromArgb(edgeSpot, 0xFF, 0xFF, 0xFF), 0),
+                            new GradientStop(Color.FromArgb((byte)((edgeSpot + edgeBase) / 2), 0xFF, 0xFF, 0xFF), 0.45),
+                            new GradientStop(Color.FromArgb(edgeBase, 0xFF, 0xFF, 0xFF), 1),
+                        },
+                    };
+                    var under = _hover.Color;
+                    spotLight = new RadialGradientBrush
+                    {
+                        MappingMode = BrushMappingMode.Absolute, RadiusX = 80, RadiusY = 80,
+                        GradientStops =
+                        {
+                            new GradientStop(Color.FromArgb((byte)Math.Min(255, under.A + 0x1E), 0xFF, 0xFF, 0xFF), 0),
+                            new GradientStop(under, 1),
+                        },
+                    };
+                    Follow(at);
+                    tile.BorderBrush = rimLight;
+                    tile.Background = spotLight;
+                }
+                else
+                {
+                    tile.BorderBrush = Brushes.Transparent;
+                    tile.Background = Brushes.Transparent;
+                    rimLight = spotLight = null;
+                }
+                var size = new DoubleAnimation(on ? 1.08 : 1, fast) { EasingFunction = ease };
+                grow.BeginAnimation(ScaleTransform.ScaleXProperty, size);
+                grow.BeginAnimation(ScaleTransform.ScaleYProperty, size);
+            }
+            tile.MouseEnter += (_, e) => Light(true, e.GetPosition(tile));
+            tile.MouseLeave += (_, _) => Light(false);
+            tile.MouseMove += (_, e) => Follow(e.GetPosition(tile));
 
             // A click opens it; a drag takes it out (to a folder, a chat, a program…).
             Point? down = null;
@@ -499,6 +598,7 @@ namespace WinPlus
                 down = null;
                 tile.ReleaseMouseCapture();
                 tile.Background = Brushes.Transparent;
+                Light(false);
                 try { DragDrop.DoDragDrop(tile, new DataObject(DataFormats.FileDrop, new[] { path }), DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); }
                 catch { }
             };
@@ -507,7 +607,7 @@ namespace WinPlus
                 bool click = down != null;
                 down = null;
                 tile.ReleaseMouseCapture();
-                tile.Background = tile.IsMouseOver ? _hover : Brushes.Transparent;
+                if (tile.IsMouseOver) Light(true, e.GetPosition(tile)); else Light(false);
                 e.Handled = true;
                 if (click && tile.IsMouseOver) Open(path);
             };
@@ -533,6 +633,11 @@ namespace WinPlus
             if (CustomTaskbar.Enabled && (ext is ".lnk" or ".exe" or ".url" || System.IO.Directory.Exists(path)))
                 menu.Items.Add(Item("ثبّته في التاسك بار", () => TaskbarApps.AddPin(path)));
 
+            // Pinned: on top of the panel, in a section of its own.
+            var pin = new MenuItem();
+            pin.Click += (_, _) => { DesktopKinds.TogglePin(path); Fill(); };
+            menu.Items.Add(pin);
+
             // Its kind by hand, when the guess is wrong (a game in a folder of its own…): it moves to that section.
             var kindMenu = new MenuItem { Header = Lang.T("تصنيف كـ…") };
             foreach (var (id, text) in new[] { ("games", "لعبة"), ("programs", "برنامج"), ("files", "ملف") })
@@ -544,6 +649,7 @@ namespace WinPlus
             menu.Items.Add(kindMenu);
             menu.Opened += (_, _) =>
             {
+                pin.Header = Lang.T(DesktopKinds.IsPinned(path) ? "شيله من المثبتة" : "ثبّته فوق");
                 string now = DesktopKinds.Of(path);
                 foreach (var c in kindMenu.Items.OfType<MenuItem>()) c.IsChecked = (string)c.Tag == now;
             };

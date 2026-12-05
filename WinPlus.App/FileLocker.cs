@@ -449,7 +449,7 @@ namespace WinPlus
                 _progress = progress;
                 _cancel = cancel;
                 if (ReadFull(_in, _header) != HeaderSize || !_header.AsSpan(0, 6).SequenceEqual(Magic))
-                    throw new InvalidDataException("Not a WinPlus locked file");
+                    throw new InvalidDataException("Not a Wibn locked file");
                 Version = _header[6];
                 if (Version != VersionFile && Version != VersionFolder) throw new InvalidDataException("Unknown version");
                 int iterations = BinaryPrimitives.ReadInt32LittleEndian(_header.AsSpan(7));

@@ -10,7 +10,7 @@ namespace WinPlus
     /// <summary>
     /// Converting replaces the file. The untouched original is moved (not copied:
     /// same drive, so it's instant) into a hidden folder at the drive's root,
-    /// "$WinPlusOriginals". That way:
+    /// "$WibnOriginals". That way:
     ///   * converting a song you made from a video back to MP4 gives the video back;
     ///   * converting again always starts from the best-quality original;
     ///   * converting back to the original format just puts the original back.
@@ -31,7 +31,9 @@ namespace WinPlus
         }
 
         private const string OurKey = @"Software\WinPlus\TaskbarScroll";
-        private const string FolderName = "$WinPlusOriginals";
+        private const string FolderName = "$WibnOriginals";
+        // Before the rename: its originals are still found (their full paths are kept) and the folder goes once it's empty.
+        private const string OldFolderName = "$WinPlusOriginals";
         private static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
         private const long MaxBytes = 20L << 30;
 
@@ -124,11 +126,17 @@ namespace WinPlus
                     keep.Add(e);
                 }
                 if (keep.Count != list.Count) Save(keep);
+                // The old "$WinPlusOriginals" folders, once nothing is left in them.
+                foreach (var root in list.Select(e => Path.GetPathRoot(e.Backup)).Where(r => !string.IsNullOrEmpty(r)).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    string old = Path.Combine(root!, OldFolderName);
+                    try { if (Directory.Exists(old) && !Directory.EnumerateFileSystemEntries(old).Any()) Directory.Delete(old); } catch { }
+                }
             }
             catch { }
         }
 
-        /// <summary>"X:\$WinPlusOriginals" on the file's own drive (hidden), so moving is instant.</summary>
+        /// <summary>"X:\$WibnOriginals" on the file's own drive (hidden), so moving is instant.</summary>
         internal static string BackupFolderFor(string file)
         {
             try

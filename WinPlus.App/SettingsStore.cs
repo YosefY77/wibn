@@ -92,6 +92,8 @@ namespace WinPlus
         /// <summary>The taskbar's background only as wide as its apps (the tray gets its own piece).</summary>
         public static bool FitApps { get => Get("FitApps", 0) != 0; set => Set("FitApps", value ? 1 : 0); }
         public static bool Magnify { get => Get("Magnify", 0) != 0; set => Set("Magnify", value ? 1 : 0); }
+        /// <summary>Discord (and Dorion) give back the memory they don't use while they're not in front (DiscordTrim).</summary>
+        public static bool DiscordTrim { get => Get("DiscordTrim", 1) != 0; set => Set("DiscordTrim", value ? 1 : 0); }
         public static bool IndicatorColor { get => Get("IndicatorColor", 0) != 0; set => Set("IndicatorColor", value ? 1 : 0); }
 
         /// <summary>Running apps shown before pinned-only ones on the taskbar.</summary>

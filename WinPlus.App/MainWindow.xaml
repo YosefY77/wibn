@@ -28,6 +28,28 @@
                     </StackPanel>
                 </StackPanel>
 
+                <!-- Search the settings (see MainWindow.Search.cs) -->
+                <Border x:Name="SettingsSearchBorder" DockPanel.Dock="Top" CornerRadius="6" Background="#1E1F22" BorderBrush="#3F4147"
+                        BorderThickness="1" Margin="6,0,6,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                        <TextBlock x:Name="SettingsSearchHint" Grid.Column="1" Text="{local:Tr 'ابحث في الإعدادات…'}" FontSize="12.5"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="9,0" IsHitTestVisible="False"/>
+                        <TextBox x:Name="SettingsSearch" Grid.Column="1" Background="Transparent" BorderThickness="0" FontSize="12.5"
+                                 Foreground="{StaticResource Fg}" CaretBrush="{StaticResource Fg}" Padding="5,6"
+                                 VerticalContentAlignment="Center"/>
+                        <Button x:Name="SettingsSearchClear" Grid.Column="2" Style="{StaticResource FlatButton}" Content="&#xE711;"
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Padding="7,3" Margin="2"
+                                ToolTip="{local:Tr 'مسح البحث'}" Visibility="Collapsed"/>
+                    </Grid>
+                </Border>
+
                 <!-- Bottom -->
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border Height="1" Background="{StaticResource Line}" Margin="4,6,4,6"/>
@@ -44,6 +66,8 @@
 
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7F4;"
                                      Content="{local:Tr 'سطح المكتب'}" CommandParameter="desktop" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE782;"
+                                     Content="{local:Tr 'قائمة ابدأ'}" CommandParameter="startmenu" Checked="OnNavChanged"/>
 
                         <TextBlock Style="{StaticResource SideGroup}" Tag="clean" Text="{local:Tr 'التنظيف'}"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8B7;"
@@ -66,6 +90,8 @@
                                      Content="{local:Tr 'قفل الملفات'}" CommandParameter="lock" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7E8;"
                                      Content="{local:Tr 'برامج بدء التشغيل'}" CommandParameter="startup" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE71D;"
+                                     Content="{local:Tr 'حذف البرامج'}" CommandParameter="uninstall" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE896;"
                                      Content="{local:Tr 'ترتيب التحميلات'}" CommandParameter="downloads" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8AB;"
@@ -76,6 +102,8 @@
                                      Content="{local:Tr 'ضغط الملفات'}" CommandParameter="compress" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7B8;"
                                      Content="{local:Tr 'ملف مضغوط'}" CommandParameter="archive" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8D6;"
+                                     Content="{local:Tr 'صورة على صوت'}" CommandParameter="audiovideo" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE714;"
                                      Content="{local:Tr 'تحميل المقاطع'}" CommandParameter="video" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE722;"
@@ -94,6 +122,10 @@
                                      Content="{local:Tr 'الحركات'}" CommandParameter="anim" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8B9;"
                                      Content="{local:Tr 'الخلفيات'}" CommandParameter="wallpapers" Checked="OnNavChanged"/>
+
+                        <TextBlock Style="{StaticResource SideGroup}" Tag="discord" Text="Discord"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8BD;"
+                                     Content="{local:Tr 'إضافات ديسكورد'}" CommandParameter="discord" Checked="OnNavChanged"/>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
@@ -319,6 +351,42 @@
                 </StackPanel>
             </ScrollViewer>
 
+            <!-- Wibn's Start menu (built when opened) -->
+            <ScrollViewer x:Name="PageStartMenu" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'قائمة ابدأ'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'قائمة ابدأ خاصة بـWibn: تكتب وتطلع لك البرامج، المثبتة فوق، وكل البرامج من الألف للياء.'}"/>
+                    <ContentControl x:Name="StartMenuHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Uninstall programs (built when opened) -->
+            <ScrollViewer x:Name="PageUninstall" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'حذف البرامج'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'احذف أي برنامج مثبت، حتى البرامج اللي ويندوز يحطها وما تنحذف مثل إيدج.'}"/>
+                    <ContentControl x:Name="UninstallHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Discord add-ons (built when opened) -->
+            <ScrollViewer x:Name="PageDiscord" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'إضافات ديسكورد'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'إضافات لبرنامج ديسكورد، تضيفها بضغطة زر وتشيلها بضغطة.'}"/>
+                    <ContentControl x:Name="DiscordHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Picture on audio → MP4 (built when opened) -->
+            <ScrollViewer x:Name="PageAudioVideo" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'صورة على صوت'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'حط صورة على ملف MP3 ويصير مقطع MP4 تقدر تنشره في يوتيوب أو ترسله.'}"/>
+                    <ContentControl x:Name="AudioVideoHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
             <!-- Video download (built when opened) -->
             <ScrollViewer x:Name="PageVideo" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Margin="40,28,40,24" MaxWidth="980">
@@ -446,6 +514,24 @@
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'خيار التثبيت في قائمة النافذة'}"/>
                                 <TextBlock Style="{StaticResource RowDesc}" Text="{local:Tr 'كليك يمين على شريط عنوان أي نافذة وتلقى فيه &quot;Pin on top&quot;: تختاره وتصير النافذة فوق كل النوافذ، وتختاره مرة ثانية وترجع عادية'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="DateKeyClear" Style="{StaticResource FlatButton}" Padding="10,5,10,5" Margin="0,0,8,0" VerticalAlignment="Center"
+                                        ToolTip="{local:Tr 'إزالة الاختصار'}" Click="OnDateKeyClear">
+                                    <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"/>
+                                </Button>
+                                <Button x:Name="DateKeyButton" Style="{StaticResource FlatButton}" Padding="14,5,14,5" MinWidth="110" Margin="0"
+                                        VerticalAlignment="Center" Click="OnDateKeyPick"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE787;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'تحويل التاريخ هجري وميلادي'}"/>
+                                <TextBlock x:Name="DateKeyDesc" Style="{StaticResource RowDesc}" Text="{local:Tr 'حدد تاريخ بأي برنامج (مثل 15/9 أو 15/9/1447) أو حط الماوس عليه، واضغط الاختصار ويطلع لك بالهجري أو الميلادي. رقمين يعني اليوم والشهر، وثلاثة فيها السنة'}"/>
                             </StackPanel>
                         </DockPanel>
                     </Border>

@@ -86,6 +86,31 @@ namespace WinPlus
             _options.Children.Add(new Border { Style = Res<Style>("Row"), Child = colorBox });
             ShowFor(CustomTaskbar.Look);
 
+            // The text and icons' color (also from any bar's right-click menu).
+            var inkAuto = new CheckBox { Style = Res<Style>("Switch"), IsChecked = CustomTaskbar.InkColor < 0, VerticalAlignment = VerticalAlignment.Center };
+            var inkPicker = new ColorPicker { Width = 320, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 8, 0, 0) };
+            inkPicker.Color = 0xFF000000u | (uint)(CustomTaskbar.InkColor < 0 ? 0xF5F5F7 : CustomTaskbar.InkColor);
+            inkPicker.Visibility = CustomTaskbar.InkColor < 0 ? Visibility.Collapsed : Visibility.Visible;
+            inkAuto.Click += (_, _) =>
+            {
+                bool auto = inkAuto.IsChecked == true;
+                inkPicker.Visibility = auto ? Visibility.Collapsed : Visibility.Visible;
+                CustomTaskbar.InkColor = auto ? -1 : (int)(inkPicker.Color & 0xFFFFFF);
+            };
+            inkPicker.ColorChanged += c => { if (!_loading && inkAuto.IsChecked != true) Soon(() => CustomTaskbar.InkColor = (int)(c & 0xFFFFFF)); };
+            var inkHead = new DockPanel();
+            var autoLine = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            autoLine.Children.Add(new TextBlock { Text = Lang.T("تلقائي"), Style = Res<Style>("RowDesc"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            autoLine.Children.Add(inkAuto);
+            DockPanel.SetDock(autoLine, Dock.Right);
+            inkHead.Children.Add(autoLine);
+            inkHead.Children.Add(IconTitle("", Lang.T("لون الكتابة والأيقونات"), new Thickness(2, 4, 0, 0)));
+            var inkBox = new StackPanel();
+            inkBox.Children.Add(inkHead);
+            inkBox.Children.Add(Note(Lang.T("بكل التاسك بارات (والساعة والإضافية). تلقائي = أبيض، أو غامق لما يكون اللي وراه فاتح. «أيقونات بيضاء» تصير بهاللون. وتغيّره بعد من كليك يمين على أي تاسك بار")));
+            inkBox.Children.Add(inkPicker);
+            _options.Children.Add(new Border { Style = Res<Style>("Row"), Child = inkBox, Margin = new Thickness(0, 6, 0, 0) });
+
             // Switches, in three groups (they were one long list).
             _options.Children.Add(new TextBlock { Text = Lang.T("الأزرار"), Style = Res<Style>("RowTitle"), Margin = new Thickness(2, 14, 0, 2) });
             var buttons = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-3, 2, -3, 0) };
@@ -127,6 +152,28 @@ namespace WinPlus
             var holdBox = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = Lang.Flow };
             holdBox.Children.Add(hold);
             holdBox.Children.Add(holdText);
+            // Left alone on the desktop: the bars go, only the wallpaper stays.
+            var idleOn = new CheckBox { Style = Res<Style>("Switch"), IsChecked = CustomTaskbar.IdleHide, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            var idle = new Slider
+            {
+                Minimum = 1, Maximum = 60, Value = CustomTaskbar.IdleMinutes, Width = 200, VerticalAlignment = VerticalAlignment.Center,
+                IsMoveToPointEnabled = true, SmallChange = 1, LargeChange = 5, TickFrequency = 1, IsSnapToTickEnabled = true,
+                IsEnabled = CustomTaskbar.IdleHide,
+            };
+            var idleText = new TextBlock { Text = Lang.F("{0} د", CustomTaskbar.IdleMinutes), Style = Res<Style>("RowDesc"), MinWidth = 44, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            idle.ValueChanged += (_, _) =>
+            {
+                int v = (int)idle.Value;
+                idleText.Text = Lang.F("{0} د", v);
+                if (!_loading) CustomTaskbar.IdleMinutes = v;
+            };
+            idleOn.Click += (_, _) => { CustomTaskbar.IdleHide = idleOn.IsChecked == true; idle.IsEnabled = CustomTaskbar.IdleHide; };
+            var idleBox = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = Lang.Flow };
+            idleBox.Children.Add(idle);
+            idleBox.Children.Add(idleText);
+            idleBox.Children.Add(idleOn);
+            _options.Children.Add(Row(idleBox, "", Lang.T("يختفي لما تترك الجهاز"),
+                Lang.T("لما تترك الجهاز على سطح المكتب هالمدة بدون ماوس ولا كيبورد، تختفي التاسك بارات وتبقى الخلفية بس. أول ما تحرّك الماوس أو تضغط زر ترجع")));
             _options.Children.Add(Row(holdBox, "", Lang.T("وقت الماوس على الحافة"),
                 Lang.T("كم لازم يبقى الماوس على حافة الشاشة عشان يطلع التاسك بار المخفي. أكثر = ما يطلع بالغلط")));
 

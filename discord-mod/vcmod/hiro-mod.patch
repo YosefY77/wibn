@@ -1,0 +1,34 @@
+diff --git a/src/components/settings/tabs/vencord/index.tsx b/src/components/settings/tabs/vencord/index.tsx
+index 43039ec..26db2d1 100644
+--- a/src/components/settings/tabs/vencord/index.tsx
++++ b/src/components/settings/tabs/vencord/index.tsx
+@@ -39,6 +39,7 @@ import { promptToRestart } from "@utils/promptToRestart";
+ import { React, useMemo, UserStore } from "@webpack/common";
+ 
+ import { DonateButtonComponent, isDonor } from "./DonateButton";
++import { HiroCard } from "./HiroCard";
+ import { MacOSVibrancySettings } from "./MacVibrancySettings";
+ import { NotificationSection } from "./NotificationSettings";
+ import { openPlayground } from "./playground";
+@@ -156,6 +157,8 @@ function VencordSettings() {
+ 
+     return (
+         <SettingsTab>
++            <HiroCard />
++
+             {isDonor(user?.id)
+                 ? (
+                     <SpecialCard
+diff --git a/src/plugins/_core/settings.tsx b/src/plugins/_core/settings.tsx
+index 1c38bab..a1a49bc 100644
+--- a/src/plugins/_core/settings.tsx
++++ b/src/plugins/_core/settings.tsx
+@@ -278,7 +278,7 @@ export default definePlugin({
+     getInfoRows() {
+         const { electronVersion, chromiumVersion, additionalInfo } = this;
+ 
+-        const rows = [`Vencord ${gitHash}${additionalInfo}`];
++        const rows = [`Vencord ${gitHash}${additionalInfo}`, "Modded by hiro"];
+ 
+         if (electronVersion) rows.push(`Electron ${electronVersion}`);
+         if (chromiumVersion) rows.push(`Chromium ${chromiumVersion}`);

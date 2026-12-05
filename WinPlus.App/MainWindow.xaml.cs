@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 
 namespace WinPlus
 {
@@ -21,6 +23,7 @@ namespace WinPlus
 
             StartupBox.IsChecked = SettingsStore.StartWithWindows;
             WindowPinBox.IsChecked = WindowPin.Enabled;
+            UpdateDateKey();
             LanguageBox.SelectedIndex = Lang.English ? 1 : 0;
             _languageReady = true;
             ColorBox.IsChecked = SettingsStore.ColorEnabled;
@@ -39,6 +42,7 @@ namespace WinPlus
             if (!Suggestions.Ready) SuggestionSection.Visibility = SuggestionRow.Visibility = Visibility.Collapsed;
             BuildFeatureList();
             SetupSideMenu();
+            SetupSearch();
 
             _loading = false;
         }
@@ -244,6 +248,10 @@ namespace WinPlus
         private ConvertPage? _convertPage;
         private ToolPage? _resizePage, _compressPage, _archivePage;
         private VideoPage? _videoPage;
+        private AudioVideoPage? _audioVideoPage;
+        private UninstallPage? _uninstallPage;
+        private DiscordPage? _discordPage;
+        private StartMenuPage? _startMenuPage;
         private CapturePage? _capturePage;
         private VolumePage? _volumePage;
         private WidgetsPage? _widgetsPage;
@@ -254,7 +262,7 @@ namespace WinPlus
 
         private FrameworkElement[] AllPages => new FrameworkElement[]
         {
-            PageTaskbar, PageDesktop, PageBig, PageTemp, PageDup, PageBin, PageHotkeys, PageRam, PageLock, PageStartup, PageDownloads, PageConvert, PageResize, PageCompress, PageArchive, PageVideo, PageCapture, PageVolume, PageSpecs, PageGame, PageWidgets, PageGlass, PageAnim, PageWallpapers, PageGeneral,
+            PageTaskbar, PageDesktop, PageBig, PageTemp, PageDup, PageBin, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageDownloads, PageConvert, PageResize, PageCompress, PageArchive, PageAudioVideo, PageVideo, PageCapture, PageVolume, PageSpecs, PageGame, PageWidgets, PageGlass, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
         };
 
         private void OnNavChanged(object sender, RoutedEventArgs e)
@@ -277,11 +285,14 @@ namespace WinPlus
                 "ram" => Build(PageRam, () => RamHost.Content = _ramView ??= new RamView()),
                 "lock" => Build(PageLock, () => LockHost.Content = _lockPage ??= new FileLockPage()),
                 "startup" => Build(PageStartup, () => StartupHost.Content = _startupPage ??= new StartupPage()),
+                "uninstall" => Build(PageUninstall, () => UninstallHost.Content = _uninstallPage ??= new UninstallPage()),
+                "startmenu" => Build(PageStartMenu, () => StartMenuHost.Content = _startMenuPage ??= new StartMenuPage()),
                 "downloads" => Build(PageDownloads, () => DownloadsHost.Content = _downloadsPage ??= new DownloadsPage()),
                 "convert" => Build(PageConvert, () => ConvertHost.Content = _convertPage ??= new ConvertPage()),
                 "resize" => Build(PageResize, () => ResizeHost.Content = _resizePage ??= new ToolPage(MediaTools.Mode.Resize)),
                 "compress" => Build(PageCompress, () => CompressHost.Content = _compressPage ??= new ToolPage(MediaTools.Mode.Compress)),
                 "archive" => Build(PageArchive, () => ArchiveHost.Content = _archivePage ??= new ToolPage(MediaTools.Mode.Archive)),
+                "audiovideo" => Build(PageAudioVideo, () => AudioVideoHost.Content = _audioVideoPage ??= new AudioVideoPage()),
                 "video" => Build(PageVideo, () => VideoHost.Content = _videoPage ??= new VideoPage()),
                 "capture" => Build(PageCapture, () => CaptureHost.Content = _capturePage ??= new CapturePage()),
                 "volume" => Build(PageVolume, () => VolumeHost.Content = _volumePage ??= new VolumePage()),
@@ -291,6 +302,7 @@ namespace WinPlus
                 "glass" => Build(PageGlass, () => GlassHost.Content ??= GlassSettings.Page()),
                 "anim" => Build(PageAnim, () => AnimHost.Content ??= _animPage ??= new AnimationsPage()),
                 "wallpapers" => Build(PageWallpapers, () => WallpapersHost.Content ??= _wallpapersPage ??= new WallpapersPage()),
+                "discord" => Build(PageDiscord, () => DiscordHost.Content = _discordPage ??= new DiscordPage()),
                 "general" => PageGeneral,
                 _ => PageTaskbar,
             };
@@ -535,6 +547,80 @@ namespace WinPlus
         {
             if (_loading) return;
             WindowPin.Enabled = WindowPinBox.IsChecked == true;
+        }
+
+        // ---- The date-conversion shortcut (General page) ----
+
+        private bool _dateKeyCapturing;
+
+        private void UpdateDateKey()
+        {
+            bool has = DateConvert.HasHotkey;
+            if (!_dateKeyCapturing) DateKeyButton.Content = has ? DateConvert.HotkeyText : Lang.T("اختيار");
+            DateKeyClear.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+            bool failed = DateConvert.HotkeyFailed;
+            DateKeyDesc.Text = failed ? Lang.T("⚠ برنامج ثاني ماخذ هذا الاختصار، اختر غيره")
+                : Lang.T("حدد تاريخ بأي برنامج (مثل 15/9 أو 15/9/1447) أو حط الماوس عليه، واضغط الاختصار ويطلع لك بالهجري أو الميلادي. رقمين يعني اليوم والشهر، وثلاثة فيها السنة");
+            if (failed) DateKeyDesc.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x40));
+            else DateKeyDesc.ClearValue(TextBlock.ForegroundProperty);
+        }
+
+        private void OnDateKeyClear(object sender, RoutedEventArgs e)
+        {
+            DateConvert.SetHotkey(0, 0);
+            UpdateDateKey();
+        }
+
+        private void OnDateKeyPick(object sender, RoutedEventArgs e)
+        {
+            if (_dateKeyCapturing) return;
+            _dateKeyCapturing = true;
+            DateConvert.Pause();   // or pressing the current one would run it
+            DateKeyButton.Content = Lang.T("اضغط الاختصار…");
+            PreviewKeyDown += OnDateKeyCapture;
+            Deactivated += OnDateKeyCancel;
+        }
+
+        private void EndDateKeyCapture()
+        {
+            PreviewKeyDown -= OnDateKeyCapture;
+            Deactivated -= OnDateKeyCancel;
+            _dateKeyCapturing = false;
+            UpdateDateKey();
+        }
+
+        private void OnDateKeyCancel(object? sender, EventArgs e)
+        {
+            DateConvert.Refresh();
+            EndDateKeyCapture();
+        }
+
+        private void OnDateKeyCapture(object sender, KeyEventArgs e)
+        {
+            if (!_dateKeyCapturing) return;
+            e.Handled = true;
+            Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape) { OnDateKeyCancel(null, EventArgs.Empty); return; }
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift
+                    or Key.LWin or Key.RWin or Key.None or Key.Tab)
+                return;   // wait for the actual key
+
+            uint mods = 0;
+            var m = Keyboard.Modifiers;
+            if (m.HasFlag(ModifierKeys.Control)) mods |= HotkeyManager.MOD_CONTROL;
+            if (m.HasFlag(ModifierKeys.Alt)) mods |= HotkeyManager.MOD_ALT;
+            if (m.HasFlag(ModifierKeys.Shift)) mods |= HotkeyManager.MOD_SHIFT;
+            if (m.HasFlag(ModifierKeys.Windows) || Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin))
+                mods |= HotkeyManager.MOD_WIN;
+
+            bool alone = key >= Key.F1 && key <= Key.F24;
+            if (!alone && (mods & (HotkeyManager.MOD_CONTROL | HotkeyManager.MOD_ALT | HotkeyManager.MOD_WIN)) == 0)
+            {
+                DateKeyButton.Content = Lang.T("لازم معه Ctrl أو Alt");
+                return;
+            }
+            DateConvert.SetHotkey(mods, (uint)KeyInterop.VirtualKeyFromKey(key));
+            EndDateKeyCapture();
         }
 
         private void OnStartupChanged(object sender, RoutedEventArgs e)
