@@ -273,6 +273,7 @@ namespace WinPlus
             menu.Items.Add(CoverToggle());
             menu.Items.Add(StreamsToggle());
             menu.Items.Add(InkMenu());
+            menu.Items.Add(DateMenu());
             menu.Items.Add(new Separator());
             menu.Items.Add(Item(Lang.T("إعدادات تاسك بار Wibn"), () => (Application.Current as App)?.ShowTaskbarSettings(), "\uE713"));
             menu.Items.Add(Item(Lang.T("مدير المهام"), () => TaskbarApps.Launch("taskmgr.exe"), "\uE9D9"));
@@ -1590,6 +1591,7 @@ namespace WinPlus
             CustomTaskbar.SHAppBarMessage(ABM_QUERYPOS, ref abd);
             if (bottom) abd.rc.Top = abd.rc.Bottom - extra; else abd.rc.Bottom = abd.rc.Top + extra;   // keep the thickness
             CustomTaskbar.SHAppBarMessage(ABM_SETPOS, ref abd);
+            CustomTaskbar.RefitMaximizedSoon();
         }
 
         private void RemoveAppBar()
@@ -1597,6 +1599,7 @@ namespace WinPlus
             if (!_appBar) return;
             var abd = new CustomTaskbar.APPBARDATA { cbSize = Marshal.SizeOf<CustomTaskbar.APPBARDATA>(), hWnd = _hwnd };
             CustomTaskbar.SHAppBarMessage(ABM_REMOVE, ref abd);
+            CustomTaskbar.RefitMaximizedSoon();
             _appBar = false;
             _appBarWant = default;
             CustomTaskbar.RememberAppBar(_hwnd, false);
@@ -1679,7 +1682,9 @@ namespace WinPlus
             var now = DateTime.Now;
             var c = CultureInfo.CurrentCulture;
             _time.Text = now.ToString(CustomTaskbar.Seconds ? c.DateTimeFormat.LongTimePattern : c.DateTimeFormat.ShortTimePattern, c);
-            _date.Text = now.ToString(c.DateTimeFormat.ShortDatePattern, c);
+            _date.Text = CustomTaskbar.DateNumbers
+                ? now.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)   // numbers: the Gregorian date in 0-9 digits
+                : now.ToString(c.DateTimeFormat.ShortDatePattern, c);
             if (_clock != null) _clock.ToolTip = now.ToString(c.DateTimeFormat.LongDatePattern, c);
 
             if (_net != null)
@@ -1805,6 +1810,28 @@ namespace WinPlus
             ("أحمر", 0xFF453A), ("ذهبي", 0xFFD60A), ("وردي", 0xFF6BB5), ("بنفسجي", 0xBF5AF2),
         };
 
+        /// <summary>The date under the clock: on or off, and in Windows' format or in numbers (the bar's and the clock's menus).</summary>
+        internal static MenuItem DateMenu()
+        {
+            var menu = new MenuItem { Header = Lang.T("التاريخ") };
+            menu.Icon = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13 };
+            var show = Item(Lang.T("التاريخ تحت الساعة"), () => CustomTaskbar.ShowDate = !CustomTaskbar.ShowDate);
+            show.IsCheckable = true;
+            show.IsChecked = CustomTaskbar.ShowDate;
+            menu.Items.Add(show);
+            menu.Items.Add(new Separator());
+            var sample = DateTime.Now.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            foreach (var (name, numbers) in new[] { (Lang.T("بنفس صيغة ويندوز"), false), (Lang.T("بالأرقام") + "  " + sample, true) })
+            {
+                bool value = numbers;
+                var i = Item(name, () => { CustomTaskbar.DateNumbers = value; if (!CustomTaskbar.ShowDate) CustomTaskbar.ShowDate = true; });
+                i.IsCheckable = true;
+                i.IsChecked = CustomTaskbar.DateNumbers == value;
+                menu.Items.Add(i);
+            }
+            return menu;
+        }
+
         /// <summary>"Show in streams", on or off (the bar's, the clock's and the info bars' menus).</summary>
         internal static MenuItem StreamsToggle()
         {
@@ -1821,6 +1848,7 @@ namespace WinPlus
             menu.Items.Add(CoverToggle());
             menu.Items.Add(StreamsToggle());
             menu.Items.Add(InkMenu());
+            menu.Items.Add(DateMenu());
             menu.Items.Add(new Separator());
             menu.Items.Add(Item(Lang.T("إعدادات تاسك بار Wibn"), () => (Application.Current as App)?.ShowTaskbarSettings(), ""));
             menu.Items.Add(Item(Lang.T("مدير المهام"), () => TaskbarApps.Launch("taskmgr.exe"), ""));
@@ -2403,7 +2431,9 @@ namespace WinPlus
         private void OnUp(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            if (!_onBar) _bar.CloseFlyoutFor(_icon);   // its menu or window opens next, where the icon was
+            // Its window opens next, where the icon was. A right click keeps the panel open: the app's menu opens
+            // over it, and the panel closes only on a left click somewhere else.
+            if (!_onBar && e.ChangedButton != MouseButton.Right) _bar.CloseFlyoutFor(_icon);
             if (e.ChangedButton == MouseButton.Left) TrayHost.LeftUp(_icon, _double);
             else if (e.ChangedButton == MouseButton.Right) TrayHost.RightUp(_icon);
             else if (e.ChangedButton == MouseButton.Middle) TrayHost.MiddleClick(_icon);

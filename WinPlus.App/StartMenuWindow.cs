@@ -871,7 +871,7 @@ namespace WinPlus
         private void StartGlass()
         {
             StopGlass();
-            if (!GlassSettings.Widgets.On) { ShowPlain(); return; }
+            if (!GlassSettings.Start.On) { ShowPlain(); return; }   // its own switch (the rest keep their glass)
             try
             {
                 Point at = _card.TranslatePoint(new Point(0, 0), _host);

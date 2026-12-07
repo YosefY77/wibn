@@ -125,6 +125,7 @@ namespace WinPlus
             look.Children.Add(Toggle("", Lang.T("أيقونات بيضاء"), Lang.T("كل الأيقونات بالأبيض وشفافة شوي، شكل موحّد وهادي"), CustomTaskbar.WhiteIcons, v => CustomTaskbar.WhiteIcons = v));
             look.Children.Add(Toggle("", Lang.T("تعرف النافذة قبل تضغط"), Lang.T("وقف بالماوس لحظة على صورة نافذة فوق التاسك بار، وتطلع النافذة بمكانها شفافة ومنوّرة"), CustomTaskbar.PeekWindows, v => CustomTaskbar.PeekWindows = v));
             look.Children.Add(Toggle("", Lang.T("التاريخ تحت الساعة"), Lang.T("بنفس صيغة ويندوز"), CustomTaskbar.ShowDate, v => CustomTaskbar.ShowDate = v));
+            look.Children.Add(Toggle("", Lang.T("التاريخ بالأرقام"), Lang.T("مثل 07/12/2026 بدل صيغة ويندوز. تغيّره بعد من كليك يمين على الساعة ← التاريخ"), CustomTaskbar.DateNumbers, v => CustomTaskbar.DateNumbers = v));
             look.Children.Add(Toggle("", Lang.T("الثواني في الساعة"), Lang.T("مثل 10:42:07، في الساعة وفي التاسك بار الإضافي"), CustomTaskbar.Seconds, v => CustomTaskbar.Seconds = v));
             look.Children.Add(Toggle("\uE8A0", Lang.T("الساعة في تاسك بار منفصل"), Lang.T("البرامج في تاسك بار، والساعة واللي حولها في تاسك بار ثاني لحاله"), CustomTaskbar.Split, v => CustomTaskbar.Split = v));
             look.Children.Add(Toggle("", Lang.T("يظهر في البث"), Lang.T("التاسك بار يبان في البث والتسجيل (ديسكورد…)، وزجاجه يبقى يوري اللي وراه. مع OBS يصير لحاله"), CustomTaskbar.ShowInStreams, v => CustomTaskbar.ShowInStreams = v));

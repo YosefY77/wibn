@@ -18,8 +18,9 @@ namespace WinPlus
     {
         private const string SharedKey = @"Software\WinPlus\Glass";
         private readonly string _key, _prefix;
+        private readonly GlassSettings? _unset;   // whose switch it follows until its own is set
 
-        private GlassSettings(string key, string prefix) { _key = key; _prefix = prefix; }
+        private GlassSettings(string key, string prefix, GlassSettings? unset = null) { _key = key; _prefix = prefix; _unset = unset; }
 
         public static readonly GlassSettings Video = new(@"Software\WinPlus\Video", "Glass");
 
@@ -31,6 +32,13 @@ namespace WinPlus
 
         /// <summary>The desktop widgets.</summary>
         public static readonly GlassSettings Widgets = new(@"Software\WinPlus\Widgets", "Glass");
+
+        /// <summary>Wibn's Start menu (its look is the widgets': same glass, same color). Not set yet: as the
+        /// widgets' switch, which it followed before it had its own.</summary>
+        public static readonly GlassSettings Start = new(@"Software\WinPlus\StartMenu", "Glass", Widgets);
+
+        /// <summary>The list of the desktop's files (the widgets' look too). Not set yet: as the widgets' switch.</summary>
+        public static readonly GlassSettings DesktopPanel = new(@"Software\WinPlus\Widgets", "DesktopPanelGlass", Widgets);
 
         public static GlassSettings Menu(MediaTools.Mode mode) =>
             new(@"Software\WinPlus\TaskbarScroll", mode switch
@@ -109,7 +117,8 @@ namespace WinPlus
                 try
                 {
                     using var key = Registry.CurrentUser.OpenSubKey(_key);
-                    return key?.GetValue(_prefix + "On") is not int v || v != 0;
+                    if (key?.GetValue(_prefix + "On") is int v) return v != 0;
+                    return _unset?.Enabled ?? true;
                 }
                 catch { return true; }
             }
@@ -167,6 +176,8 @@ namespace WinPlus
             Where(Video, "", Lang.T("شريط تحميل المقاطع"), Lang.T("الشريط يعرض اللي وراه منحني عند الأطراف مثل زجاج أبل"));
             Where(Capture, "", Lang.T("أزرار تصوير الشاشة"), Lang.T("أزرار الحفظ والنسخ زجاجية. مربع التحديد يبقى عادي بخط أبيض"));
             Where(Widgets, "\uE8A9", "Widgets", Lang.T("الويدجتات اللي على سطح المكتب تصير زجاج يبين خلفيتك منحنية عند الأطراف"));
+            Where(Start, "", Lang.T("قائمة ابدأ"), Lang.T("قائمة ابدأ تصير زجاج. طفّه وتصير بلون الويدجتات بدون زجاج، والباقي يبقى زجاج"));
+            Where(DesktopPanel, "", Lang.T("قائمة سطح المكتب"), Lang.T("قائمة ملفات سطح المكتب تصير زجاج. طفّه وتصير بلون الويدجتات بدون زجاج، والباقي يبقى زجاج"));
             Where(Menu(MediaTools.Mode.Convert), "", Lang.T("قائمة تحويل الصيغ"), disc);
             Where(Menu(MediaTools.Mode.Resize), "", Lang.T("قائمة تغيير الأبعاد"), disc);
             Where(Menu(MediaTools.Mode.Compress), "", Lang.T("قائمة ضغط الملفات"), disc);

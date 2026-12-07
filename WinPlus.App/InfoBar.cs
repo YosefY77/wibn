@@ -1447,6 +1447,7 @@ namespace WinPlus
             if (Same(result, _reserved)) return result;   // only when it changes: each change moves maximized windows
             _reserved = result;
             CustomTaskbar.SHAppBarMessage(3 /* ABM_SETPOS */, ref abd);
+            CustomTaskbar.RefitMaximizedSoon();
             return result;
         }
 
@@ -1455,6 +1456,7 @@ namespace WinPlus
             if (!_appBar) return;
             var abd = new CustomTaskbar.APPBARDATA { cbSize = Marshal.SizeOf<CustomTaskbar.APPBARDATA>(), hWnd = _hwnd };
             CustomTaskbar.SHAppBarMessage(1 /* ABM_REMOVE */, ref abd);
+            CustomTaskbar.RefitMaximizedSoon();
             _appBar = false;
             _fullscreen = false;   // Windows won't say when that full-screen app is gone now
             _reserved = default;

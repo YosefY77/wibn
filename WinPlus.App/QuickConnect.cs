@@ -164,37 +164,43 @@ namespace WinPlus
             catch { return null; }
         }
 
-        // NAudio's own (internal) handle on the driver's part: through it, Bluetooth's connect / disconnect.
-        // (Another COM declaration of the same sound objects next to NAudio's didn't work once NAudio's was open.)
-        private static readonly System.Reflection.FieldInfo? PartField =
-            typeof(Part).GetField("partInterface", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        // NAudio's own (internal) handle on a device: through it, the Bluetooth driver's control (IKsControl).
+        // (Asking the endpoint's connected part for it gives E_NOINTERFACE: the driver itself, opened as a device
+        // by its id, is what gives it.)
+        private static readonly System.Reflection.FieldInfo? DeviceField =
+            typeof(MMDevice).GetField("deviceInterface", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
 
         private static unsafe bool KsOneShot(string endpointId, bool connect)
         {
             using var e = new MMDeviceEnumerator();
-            using var d = e.GetDevice(endpointId);
-            var part = d.DeviceTopology.GetConnector(0).ConnectedTo.Part;
-            object? raw = PartField?.GetValue(part);
+            string filterId;
+            using (var d = e.GetDevice(endpointId)) filterId = d.DeviceTopology.GetConnector(0).ConnectedToDeviceId;
+            if (string.IsNullOrEmpty(filterId)) return false;
+            using var filter = e.GetDevice(filterId);
+            object? raw = DeviceField?.GetValue(filter);
             if (raw == null) return false;
-            IntPtr unk = Marshal.GetIUnknownForObject(raw), ipart = IntPtr.Zero, ks = IntPtr.Zero;
+            IntPtr unk = Marshal.GetIUnknownForObject(raw), idev = IntPtr.Zero, ks = IntPtr.Zero;
             try
             {
-                Guid iidPart = new("AE2DE0E4-5BCA-4F2D-AA46-5D13F8FDB3A9"), iidKs = new("28F54685-06FD-11D2-B27A-00A0C9223196");
-                if (Marshal.QueryInterface(unk, ref iidPart, out ipart) < 0) return false;
-                // IPart::Activate (the 14th slot), then IKsControl::KsProperty (the 4th).
-                var activate = (delegate* unmanaged[Stdcall]<IntPtr, uint, Guid*, IntPtr*, int>)(*(*(IntPtr**)ipart + 13));
+                Guid iidDevice = new("D666063F-1587-4E43-81F1-B948E807363F"), iidKs = new("28F54685-06FD-11D2-B27A-00A0C9223196");
+                if (Marshal.QueryInterface(unk, ref iidDevice, out idev) < 0) return false;
+                // IMMDevice::Activate (the 4th slot), then IKsControl::KsProperty (the 4th).
+                var activate = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, uint, IntPtr, IntPtr*, int>)(*(*(IntPtr**)idev + 3));
                 IntPtr got;
-                if (activate(ipart, 0x17 /* CLSCTX_ALL */, &iidKs, &got) < 0 || got == IntPtr.Zero) return false;
+                int hr = activate(idev, &iidKs, 0x17 /* CLSCTX_ALL */, IntPtr.Zero, &got);
+                if (hr < 0 || got == IntPtr.Zero) { CrashLog.Note($"quick headset: no control (0x{hr:X8})"); return false; }
                 ks = got;
                 var prop = new KSPROPERTY { Set = BtAudio, Id = connect ? 0u /* ONESHOT_RECONNECT */ : 1u /* ONESHOT_DISCONNECT */, Flags = 1 /* GET */ };
                 var ksProperty = (delegate* unmanaged[Stdcall]<IntPtr, KSPROPERTY*, uint, IntPtr, uint, uint*, int>)(*(*(IntPtr**)ks + 3));
                 uint returned;
-                return ksProperty(ks, &prop, (uint)sizeof(KSPROPERTY), IntPtr.Zero, 0, &returned) >= 0;
+                hr = ksProperty(ks, &prop, (uint)sizeof(KSPROPERTY), IntPtr.Zero, 0, &returned);
+                if (hr < 0) CrashLog.Note($"quick headset: {(connect ? "connect" : "disconnect")} 0x{hr:X8}");
+                return hr >= 0;
             }
             finally
             {
                 if (ks != IntPtr.Zero) Marshal.Release(ks);
-                if (ipart != IntPtr.Zero) Marshal.Release(ipart);
+                if (idev != IntPtr.Zero) Marshal.Release(idev);
                 Marshal.Release(unk);
             }
         }

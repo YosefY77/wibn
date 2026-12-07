@@ -273,6 +273,8 @@ namespace WinPlus
         public static bool TaskViewButton { get => Get("TaskView", 0) != 0; set { Set("TaskView", value ? 1 : 0); Restyle(); } }
         public static bool Seconds { get => Get("Seconds", 0) != 0; set { Set("Seconds", value ? 1 : 0); Restyle(); InfoBar.RebuildAll(); } }   // the info bars' clocks too
         public static bool ShowDate { get => Get("Date", 1) != 0; set { Set("Date", value ? 1 : 0); Restyle(); } }
+        /// <summary>The date under the clock in numbers (07/12/2026) instead of Windows' format.</summary>
+        public static bool DateNumbers { get => Get("DateNumbers", 0) != 0; set { Set("DateNumbers", value ? 1 : 0); Restyle(); } }
         /// <summary>
         /// "Lock" (right-click on any of Wibn's bars): every bar stays where it is and as long as it is. Dragging
         /// doesn't move them to another edge or make them shorter or longer until it's turned off again.
@@ -501,6 +503,7 @@ namespace WinPlus
             TrayHost.Locate = LocateIcon;
             TrayHost.Start();
             CrashLog.Note("custom taskbar on");
+            RefitMaximizedSoon();
         }
 
         /// <summary>Back to Windows' taskbar (turned off, or Wibn is closing).</summary>
@@ -735,6 +738,7 @@ namespace WinPlus
                     var t = target;
                     SystemParametersInfo(SPI_SETWORKAREA, 0, ref t, flags);
                     FitMaximized(monitor, work, target);   // windows already maximized here follow (new ones do by themselves)
+                    RefitMaximizedSoon();   // and again once explorer is done with it
                 }
                 catch (Exception ex) { CrashLog.Write("work area", ex); }
             });
@@ -812,19 +816,81 @@ namespace WinPlus
             _workAreaFights.Clear();
         }
 
-        /// <summary>Maximized windows on this screen move their edges from the old work area to the new one.</summary>
+        /// <summary>
+        /// Maximized windows on this screen fill the new work area. Put exactly there (the work area plus the frame
+        /// Windows hides past the screen's edge), never moved by how much the area changed: moved by that, a window
+        /// Windows (or explorer taking the area back) had already moved got it twice, and it stayed there, since
+        /// a maximized window that's moved keeps that as its maximized place (Discord ended half off the screen,
+        /// maximizing it again didn't help).
+        /// </summary>
         private static void FitMaximized(IntPtr monitor, RECT from, RECT to)
         {
-            int dl = to.Left - from.Left, dt = to.Top - from.Top, dr = to.Right - from.Right, db = to.Bottom - from.Bottom;
-            if (dl == 0 && dt == 0 && dr == 0 && db == 0) return;
+            if (Same(from, to)) return;
+            FitMaximizedTo(monitor, to, onlyPushed: false);
+        }
+
+        /// <param name="onlyPushed">Only a window that fills the area one way (side to side, or top to bottom) and
+        /// not the other: one Windows pushed in while the bars were finding their places. A window an app sizes its own
+        /// way when maximized is left as it is.</param>
+        private static void FitMaximizedTo(IntPtr monitor, RECT to, bool onlyPushed)
+        {
             EnumWindows((h, _) =>
             {
-                if (IsWindowVisible(h) && IsZoomed(h) && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == monitor && GetWindowRect(h, out RECT r))
-                    SetWindowPos(h, IntPtr.Zero, r.Left + dl, r.Top + dt, r.Width - dl + dr, r.Height - dt + db,
-                                 0x0004 /* NOZORDER */ | SWP_NOACTIVATE | 0x0200 /* NOOWNERZORDER */ | SWP_ASYNCWINDOWPOS);
+                if (!IsWindowVisible(h) || !IsZoomed(h) || MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != monitor || !GetWindowRect(h, out RECT r)) return true;
+                int b = 0;
+                if ((GetWindowLongPtr(h, -16 /* GWL_STYLE */).ToInt64() & 0x00040000 /* WS_THICKFRAME */) != 0)
+                {
+                    uint dpi = GetDpiForWindow(h);
+                    if (dpi == 0) dpi = 96;
+                    b = GetSystemMetricsForDpi(32 /* SM_CXSIZEFRAME */, dpi) + GetSystemMetricsForDpi(92 /* SM_CXPADDEDBORDER */, dpi);
+                }
+                var want = new RECT { Left = to.Left - b, Top = to.Top - b, Right = to.Right + b, Bottom = to.Bottom + b };
+                if (Same(r, want)) return true;
+                if (onlyPushed)
+                {
+                    bool across = r.Left == want.Left && r.Right == want.Right, down = r.Top == want.Top && r.Bottom == want.Bottom;
+                    if (!across && !down) return true;
+                }
+                SetWindowPos(h, IntPtr.Zero, want.Left, want.Top, want.Width, want.Height,
+                             0x0004 /* NOZORDER */ | SWP_NOACTIVATE | 0x0200 /* NOOWNERZORDER */ | SWP_ASYNCWINDOWPOS);
                 return true;
             }, IntPtr.Zero);
         }
+
+        private static readonly System.Threading.Timer _refit = new(_ => RefitMaximized(), null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+
+        /// <summary>
+        /// The bars' room changed (a bar kept or let go of its strip): once it has settled, maximized windows that
+        /// were left short fill their screen again. When Wibn starts, the info bars on one edge each keep a strip
+        /// for a moment, one under the other, before they sit side by side: Windows pushed maximized windows down
+        /// under all of them and didn't bring them back up when the room came back.
+        /// </summary>
+        internal static void RefitMaximizedSoon() => _refit.Change(1500, System.Threading.Timeout.Infinite);
+
+        private static void RefitMaximized()
+        {
+            try
+            {
+                foreach (var monitor in Monitors())
+                {
+                    var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                    if (GetMonitorInfo(monitor, ref mi)) FitMaximizedTo(monitor, mi.rcWork, onlyPushed: true);
+                }
+            }
+            catch (Exception ex) { CrashLog.Write("refit maximized", ex); }
+        }
+
+        private delegate bool MonitorProc(IntPtr monitor, IntPtr dc, ref RECT r, IntPtr data);
+        [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc proc, IntPtr data);
+
+        private static List<IntPtr> Monitors()
+        {
+            var list = new List<IntPtr>();
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr _, ref RECT _, IntPtr _) => { list.Add(m); return true; }, IntPtr.Zero);
+            return list;
+        }
+
+        [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
 
         private const uint SPI_SETWORKAREA = 0x2F, SPIF_SENDCHANGE = 0x2;
         [DllImport("user32.dll")] private static extern bool SystemParametersInfo(uint action, uint param, ref RECT rect, uint flags);

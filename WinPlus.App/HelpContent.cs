@@ -234,6 +234,12 @@ namespace WinPlus
                       a.Window(150, 40, 100, 70, L("البث", "Stream"));
                       a.Rect(156, 64, 88, 8, Panel, 3, 0xC0);
                   }),
+                I("التاريخ بالأرقام", "Date in numbers",
+                  "التاريخ تحت الساعة يطلع بصيغة ويندوز، أو بالأرقام مثل 07/12/2026 (ميلادي وبأرقام 0-9). شغّل \"التاريخ بالأرقام\" من صفحة التاسك بار، أو كليك يمين على الساعة (أو على التاسك بار) ← التاريخ، ومن نفس القائمة تطلّع التاريخ أو تخفيه.",
+                  "The date under the clock shows in Windows' format, or in numbers like 07/12/2026 (Gregorian, with 0-9 digits). Turn on \"Date in numbers\" on the Taskbar page, or right-click the clock (or the taskbar) → Date; the same menu shows or hides the date.",
+                  "التاريخ واضح ومختصر بالشكل اللي تحبه.",
+                  "A clear, short date the way you like it.",
+                  a => { a.Screen(); a.Rect(150, H - 34, 96, 28, Panel, 6, 0xC0); a.Text(172, H - 32, "10:42", 10, Ink); a.Text(160, H - 20, "07/12/2026", 9, Ink); }),
                 I("لون الكتابة والأيقونات", "Text and icon color",
                   "تختار لون الكتابة والأيقونات في كل التاسك بارات (والساعة وتاسك بار المعلومات): كليك يمين على أي تاسك بار ← لون الكتابة والأيقونات، واختر لون أو \"تلقائي\". وأي لون ثاني من صفحة التاسك بار. التلقائي أبيض، ويصير غامق لما يكون اللي ورا الزجاج فاتح. ولو \"أيقونات بيضاء\" شغّال، أيقونات البرامج تصير بنفس اللون.",
                   "Pick the color of the text and icons on every taskbar (the clock's and the info bars too): right-click any taskbar → Text and icon color, and pick a color or \"Automatic\". Any other color is on the Taskbar page. Automatic is white, and turns dark when what's behind the glass is light. With \"White icons\" on, the apps' icons take the same color.",
@@ -1152,6 +1158,28 @@ namespace WinPlus
                       a.Dot(200, 110, 90, Purple);
                       a.Rect(50, 36, 160, 78, Colors.White, 18, 0x30, Colors.White);
                       a.Center(130, 75, "Liquid Glass", 14, Ink, true);
+                  }),
+                I("زجاج قائمة ابدأ", "Start menu glass",
+                  "قائمة ابدأ لها مفتاح زجاج خاص فيها في صفحة Liquid Glass تحت \"وين يطلع\". طفّه وتصير القائمة بلون الويدجتات بدون زجاج، والتاسك بار والويدجتات وباقي الأشياء يبقون زجاج.",
+                  "The Start menu has its own glass switch on the Liquid Glass page, under \"Where it shows\". Turn it off and the menu takes the widgets' color with no glass, while the taskbar, widgets and everything else keep their glass.",
+                  "قائمة واضحة وسادة لو تحبها كذا، بدون ما تطفي الزجاج عن كل شي.",
+                  "A plain, solid menu if you prefer it that way, without turning glass off everywhere.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(70, 10, 120, 108, Panel, 10);
+                      a.Rect(80, 18, 100, 12, Muted, 6, 0x60);
+                  }),
+                I("زجاج قائمة سطح المكتب", "Desktop panel glass",
+                  "قائمة ملفات سطح المكتب (اللي تطلع من اللسان بطرف الشاشة أو Ctrl + Alt + D) لها مفتاح زجاج خاص فيها في صفحة Liquid Glass تحت \"وين يطلع\". طفّه وتصير القائمة بلون الويدجتات بدون زجاج، والتاسك بار والويدجتات وباقي الأشياء يبقون زجاج.",
+                  "The desktop files panel (the one from the tab at the screen's edge or Ctrl + Alt + D) has its own glass switch on the Liquid Glass page, under \"Where it shows\". Turn it off and the panel takes the widgets' color with no glass, while the taskbar, widgets and everything else keep their glass.",
+                  "ملفاتك أوضح على خلفية سادة لو تحبها كذا، بدون ما تطفي الزجاج عن كل شي.",
+                  "Your files on a plain, solid background if you prefer, without turning glass off everywhere.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Rect(60, 14, 140, 100, Panel, 12);
+                      for (int i = 0; i < 3; i++) a.Rect(72 + i * 42, 30, 30, 30, Apps[i], 6);
                   }),
                 I("النور حول الماوس", "Light around the mouse",
                   "لما تمرّر الماوس على أي زجاج (التاسك بار، القوائم، الويدجتات) يطلع نور ناعم تحته ويكبّر اللي وراه شوي ويلحق الماوس. لو ما تبيه طفّ \"النور حول الماوس\" في صفحة Liquid Glass، ويبقى الزجاج ثابت بلمعة إطاره بس.",

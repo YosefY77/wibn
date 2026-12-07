@@ -229,13 +229,43 @@ namespace WinPlus
 
         // ---- Closing ----------------------------------------------------------------------------------
 
-        /// <summary>A click outside it (and outside the arrow) closes it.</summary>
+        /// <summary>
+        /// A left click outside it (and outside the arrow) closes it. A right click doesn't, and neither does a click
+        /// on an app's menu opened from one of its icons (the menu is the app's, the panel stays under it).
+        /// </summary>
         private void Watch()
         {
             if (_closed) return;
-            bool down = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
-            if (!down || IsMouseOver || _anchor.IsMouseOver) return;
+            int left = GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x02 : 0x01;
+            bool down = (GetAsyncKeyState(left) & 0x8000) != 0;
+            // Only a new press counts: a press that picked a menu item may still be held after the menu is gone.
+            bool press = down && !_wasDown;
+            if (down && !_wasDown && GetCursorPos(out var pt)) _pressOnMenu = OnMenu(WindowFromPoint(pt));
+            _wasDown = down;
+            if (!press || _pressOnMenu || IsMouseOver || _anchor.IsMouseOver) return;
             CloseIt();
+        }
+
+        private bool _wasDown = true, _pressOnMenu;   // starts "down": the click that opened it doesn't count
+
+        /// <summary>
+        /// A menu or a pop-up of some app (an app's menu opened from an icon here: Windows' own menus, and the drawn
+        /// ones of apps like Discord or Chrome, which are borderless pop-ups on top).
+        /// </summary>
+        private bool OnMenu(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return false;
+            IntPtr root = GetAncestor(h, 2 /* GA_ROOT */);
+            if (root == IntPtr.Zero) root = h;
+            GetWindowThreadProcessId(root, out uint pid);
+            if (pid == (uint)Environment.ProcessId) return false;   // Wibn's own (its taskbar, its menus): a click there closes it
+            var cls = new System.Text.StringBuilder(64);
+            GetClassName(root, cls, cls.Capacity);
+            if (cls.ToString() == "#32768") return true;   // Windows' menu
+            long style = GetWindowLongPtr(root, -16).ToInt64(), ex = GetWindowLongPtr(root, -20).ToInt64();
+            bool popup = (style & 0x80000000L) != 0 && (style & 0x00C00000L) != 0x00C00000L;   // WS_POPUP, no title bar
+            bool onTop = (ex & 0x8 /* TOPMOST */) != 0 || (ex & 0x80 /* TOOLWINDOW */) != 0;
+            return popup && onTop && cls.ToString() != "Progman" && cls.ToString() != "WorkerW";
         }
 
         public void CloseIt()
@@ -250,6 +280,13 @@ namespace WinPlus
         }
 
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+        [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT p);
+        [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int max);
+        [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr h, int index, IntPtr value);
     }
