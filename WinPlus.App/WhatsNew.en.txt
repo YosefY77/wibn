@@ -1,7 +1,6 @@
 # What's new, one line per change (English). Lines starting with # are skipped.
-- Improved: right-clicking an icon under the arrow next to the clock no longer closes the hidden icons panel; it stays open with the app's menu and closes only on a left click somewhere else
-- Fixed: connecting to Bluetooth headsets and speakers from the Bluetooth menu (the arrow next to the Bluetooth button in the clock's panel) always failed with "couldn't"; it now connects and disconnects properly
-- New: a "Start menu" switch on the Liquid Glass page turns the glass off for the Start menu only (it takes the widgets' color); the taskbar and widgets keep their glass
-- Fixed: a maximized window (like Discord) sometimes slid down to the middle of the screen with half of it off the bottom, and maximizing it again didn't fix it; it happened mostly when Wibn started with a maximized window open and info bars at the top; maximized windows now fill the screen again once the bars have settled
-- New: a "Desktop panel" switch on the Liquid Glass page turns the glass off for the desktop files panel only (it takes the widgets' color); everything else keeps its glass
-- New: the date under the clock can show in numbers (like 07/12/2026) with "Date in numbers" on the Taskbar page; right-click the clock or the taskbar → Date to show or hide the date and pick its format
+- Fixed: Wibn sometimes closed suddenly (mostly with the "Now playing" or battery widget on); it now lets go of Windows objects right away so it no longer crashes
+- New: a crash log (crash.log in AppData\Local\WinPlus) keeps the full details of any error, and if Wibn closed suddenly it copies Windows' report of it on the next start
+- Fixed: with many apps open, the taskbar's icons went past the ends of its glass; the taskbar now grows by one button for each app that opens (and shrinks for each one that closes) and its glass follows at once, even when the app opened while the taskbar was hidden (like a full-screen video), never shorter than the length you set
+- Fixed: a clip made from a sound and a picture arrived broken on Snapchat and some phones (it was 4 frames a second and up to 1920×1920); it's now 30 frames a second and at most 1920×1080 (or 1080×1920 for a tall picture), so it plays everywhere, and it takes only a few seconds even for a long song
+- Fixed: clicking a minimized app on the taskbar sometimes didn't bring it back; it now comes up every time, and if it lags it is brought up again a moment later

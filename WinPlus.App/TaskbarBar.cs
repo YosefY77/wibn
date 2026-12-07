@@ -184,6 +184,11 @@ namespace WinPlus
             {
                 _slide = slide ? 1 : 0;   // comes up from the screen's edge
                 Show(); _shown = true; _refresh.Start();
+                // Its live glass stayed while it was hidden (see HideNow), at the size it had then. An app that opened
+                // meanwhile (often the very window that hid the bar, a video over it) made the apps' piece longer,
+                // but a hidden bar's glass isn't resized: back up, the glass was short and the last icons stood
+                // past its ends. Now it takes the pieces' sizes as they are as soon as the bar is back.
+                if (CustomTaskbar.Look == 0 && _glasses.Count > 0) ResizeGlassSoon();
             }
             SlideTo(0);
             var r = first || _placed.Width == 0 ? Target() : _placed;
@@ -223,8 +228,31 @@ namespace WinPlus
             if (_appsCard == null || _trayCard == null) return;
             _appsCard.MinWidth = CustomTaskbar.AppsLength;
             _trayCard.MinWidth = CustomTaskbar.ClockLength;
+            FitAppsPiece();
             AlignClock();
             PlaceClock();
+        }
+
+        /// <summary>
+        /// The rule for the apps' piece of a split bar: as long as what's on it (Start, then one button's width for each
+        /// app), never shorter than the length it was given, never longer than the bar has room for. Set here, right when
+        /// an app opens or closes, and its glass takes the new length at once (it used to be left to WPF's own sizing,
+        /// and the glass didn't always follow: the icons went past its ends).
+        /// </summary>
+        private void FitAppsPiece()
+        {
+            if (_appsCard?.Child is not FrameworkElement content || _lenDragging) return;
+            content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double want = Math.Max(CustomTaskbar.AppsLength, content.DesiredSize.Width + _appsCard.Padding.Left + _appsCard.Padding.Right);
+            if (_placed.Width > 0)
+            {
+                double max = MaxPieceLength(_appsCard);
+                if (max > 0) want = Math.Min(want, max);
+            }
+            want = Math.Ceiling(want);
+            if (_appsCard.Width == want) return;
+            _appsCard.Width = want;
+            if (CustomTaskbar.Look == 0) ResizeGlassSoon();
         }
 
         /// <summary>In a clock piece longer than what's in it: the clock on the right, the left, or in the middle.</summary>
@@ -331,7 +359,8 @@ namespace WinPlus
                 if (_lenPending && e.LeftButton == MouseButtonState.Pressed && Math.Abs(at.X - _lenFromX) > 3 * _scale && _lenPiece != null)
                 {
                     _lenDragging = true;
-                    _lenFromWidth = _lenPiece.ActualWidth;   // from what it really is now (at least what's on it)
+                    _lenFromWidth = _lenPiece.ActualWidth;
+                    if (_lenPiece == _appsCard) _appsCard.Width = double.NaN;   // its length follows the drag (MinWidth) until it's let go   // from what it really is now (at least what's on it)
                     TaskbarPreview.HideNow();
                     w.CaptureMouse();
                     e.Handled = true;
@@ -1329,6 +1358,7 @@ namespace WinPlus
                     _apps.Children.Add(b);
                 }
                 if (ShapeNow == 2) _placed = default;   // the dock grows / shrinks
+                FitAppsPiece();   // a split bar's apps piece: one button longer or shorter
             }
             IntPtr fg = TaskbarApps.Foreground();
             foreach (var g in groups)

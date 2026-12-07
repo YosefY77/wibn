@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -79,17 +79,29 @@ namespace WinPlus
         /// share a container, and the container says if it's connected right now.</summary>
         private static IEnumerable<Device> Bluetooth()
         {
+            // Every device node of the PC: hundreds of Windows objects each time. Each is let go of here
+            // (WinRtFree) and not left to the finalizer thread, where they crashed Wibn.
+            var found = new List<Device>();
             var nodes = PnpObject.FindAllAsync(PnpObjectType.Device, new[] { BtBattery, ContainerIdKey }, "")
                                  .AsTask().GetAwaiter().GetResult();
             var byContainer = new Dictionary<Guid, int>();
-            foreach (var node in nodes)
+            try
             {
-                if (!node.Properties.TryGetValue(BtBattery, out var b) || b == null) continue;
-                int level = Convert.ToInt32(b);
-                if (level < 0 || level > 100) continue;
-                if (!node.Properties.TryGetValue(ContainerIdKey, out var c) || c is not Guid container) continue;
-                byContainer[container] = byContainer.TryGetValue(container, out var old) ? Math.Min(old, level) : level;
+                foreach (var node in nodes)
+                {
+                    var props = node.Properties;
+                    try
+                    {
+                        if (!props.TryGetValue(BtBattery, out var b) || b == null) continue;
+                        int level = Convert.ToInt32(b);
+                        if (level < 0 || level > 100) continue;
+                        if (!props.TryGetValue(ContainerIdKey, out var c) || c is not Guid container) continue;
+                        byContainer[container] = byContainer.TryGetValue(container, out var old) ? Math.Min(old, level) : level;
+                    }
+                    finally { WinRtFree.Free(props); WinRtFree.Free(node); }
+                }
             }
+            finally { WinRtFree.Free(nodes); }
 
             foreach (var (container, level) in byContainer)
             {
@@ -101,12 +113,18 @@ namespace WinPlus
                         .AsTask().GetAwaiter().GetResult();
                 }
                 catch { continue; }
-                if (box.Properties.TryGetValue("System.Devices.Connected", out var on) && on is bool connected && !connected) continue;
-                string name = box.Properties.TryGetValue("System.ItemNameDisplay", out var n) && n is string s && s.Length > 0 ? s : "Bluetooth";
-                var kind = KindFromCategory(box.Properties.TryGetValue("System.Devices.Category", out var cat) ? cat as string[] : null);
-                if (kind == Kind.Other) kind = GuessKind(name);
-                yield return new Device("bt:" + container, name, kind, level, false);
+                var props = box.Properties;
+                try
+                {
+                    if (props.TryGetValue("System.Devices.Connected", out var on) && on is bool connected && !connected) continue;
+                    string name = props.TryGetValue("System.ItemNameDisplay", out var n) && n is string s && s.Length > 0 ? s : "Bluetooth";
+                    var kind = KindFromCategory(props.TryGetValue("System.Devices.Category", out var cat) ? cat as string[] : null);
+                    if (kind == Kind.Other) kind = GuessKind(name);
+                    found.Add(new Device("bt:" + container, name, kind, level, false));
+                }
+                finally { WinRtFree.Free(props); WinRtFree.Free(box); }
             }
+            return found;
         }
 
         private static Kind KindFromCategory(string[]? categories)

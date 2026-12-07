@@ -147,7 +147,7 @@ namespace WinPlus
                 ex.Handled = true;
             };
             AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
-                CrashLog.Write("Domain", ex.ExceptionObject as Exception);
+                CrashLog.Write(ex.IsTerminating ? "Domain, Wibn closes" : "Domain", ex.ExceptionObject as Exception);
             TaskScheduler.UnobservedTaskException += (_, ex) =>
             {
                 CrashLog.Write("Task", ex.Exception);
@@ -172,6 +172,8 @@ namespace WinPlus
                 (_, _) => Dispatcher.BeginInvoke(new Action(ShowWindow)), null, Timeout.Infinite, executeOnlyOnce: false);
 
             CrashLog.Note($"started ({(e.Args.Contains("--tray") ? "with Windows" : "by hand")})");
+            CrashLog.CheckLastRun();   // closed by a crash last time? Windows' report of it goes into crash.log
+            SessionEnding += (_, _) => CrashLog.CleanExit();   // Windows shutting down / signing out: not a crash
             SettingsStore.AppActive = Features.IsOn("taskbar");
             SettingsStore.EnsureStartup();
 
@@ -446,6 +448,7 @@ namespace WinPlus
 
         private void ExitApp()
         {
+            CrashLog.CleanExit();
             // The DLL stays inside explorer but switches itself off.
             SettingsStore.AppActive = false;
             TaskbarInjector.SignalRefresh();

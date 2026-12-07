@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -172,21 +172,37 @@ namespace WinPlus
             _bar.Value = 0;
             _bar.Visibility = Visibility.Visible;
             _status.Text = Lang.T("جاري التحويل…");
+            string? piece = null;   // the 2 seconds of picture that are repeated (a temporary file)
             try
             {
-                // The sound goes first so its length drives the progress. A still picture needs few
-                // frames: small and fast. Even sides, at most 1920 wide.
-                // -shortest alone overshoots (the last picture frame and the encoder's buffer stretch
-                // the end by a second or more), so cut at the sound's exact length too.
+                // Made to play everywhere (Snapchat, WhatsApp, phones): it used to be 4 frames a second and up to
+                // 1920 x 1920, which needs H.264 level 5; phones and Snapchat take up to 4.1 (about 1920 x 1080), so
+                // the clip came out broken. Now: 30 frames a second, a key frame every 2 s, the picture inside
+                // 1920 x 1080 (or 1080 x 1920 standing; a square one 1080 x 1080), even sides, level 4.1.
+                // Fast: the picture doesn't change, so only 2 seconds of it are made (one key frame and what follows),
+                // and those 2 seconds are repeated, copied as they are, for the whole sound. Making all of it at 30
+                // frames a second took about 30 s for a 2-minute song; this takes 2 or 3.
                 double seconds = await Converter.ProbeDurationAsync(audio, _cts.Token);
+                piece = Path.Combine(Path.GetTempPath(), "wibn-still-" + Guid.NewGuid().ToString("N") + ".mp4");
+                await Converter.RunFfmpegAsync(new[]
+                {
+                    "-loop", "1", "-framerate", "30", "-i", image, "-t", "2",
+                    "-vf", "scale='if(gte(iw,ih),min(1920,iw),min(1080,iw))':'if(gte(iw,ih),min(1080,ih),min(1920,ih))'" +
+                           ":force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1,format=yuv420p",
+                    "-c:v", "libx264", "-tune", "stillimage", "-preset", "veryfast", "-crf", "20", "-r", "30",
+                    "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-profile:v", "high", "-level:v", "4.1",
+                    "-an", piece,
+                }, null, _cts.Token);
+
+                // The sound goes first so its length drives the progress. -shortest alone overshoots,
+                // so cut at the sound's exact length too.
                 var args = new List<string>
                 {
                     "-i", audio,
-                    "-loop", "1", "-framerate", "4", "-i", image,
+                    "-stream_loop", "-1", "-i", piece,
                     "-map", "1:v:0", "-map", "0:a:0",
-                    "-vf", "scale='trunc(min(1920,iw)/2)*2':-2:flags=lanczos,setsar=1,format=yuv420p",
-                    "-c:v", "libx264", "-tune", "stillimage", "-preset", "veryfast", "-crf", "20", "-r", "4",
-                    "-c:a", "aac", "-b:a", "192k",
+                    "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                     "-shortest",
                 };
                 if (seconds > 0) { args.Add("-t"); args.Add(seconds.ToString("0.###", CultureInfo.InvariantCulture)); }
@@ -210,6 +226,7 @@ namespace WinPlus
             }
             finally
             {
+                if (piece != null) try { File.Delete(piece); } catch { }
                 _cts.Dispose();
                 _cts = null;
                 _bar.Visibility = Visibility.Collapsed;

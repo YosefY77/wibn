@@ -790,13 +790,20 @@ namespace WinPlus
                 for (int i = 0; i < 25 && CustomTaskbar.IsStartOrSearch(GetForegroundWindow()); i++)
                     System.Threading.Thread.Sleep(10);
             }
+            IntPtr before = GetForegroundWindow();
             if (IsIconic(h))
             {
                 GlassCalm.Now();
+                // Wibn gets the last input first (a tap of Alt), so the restore itself may bring the window to the
+                // front: restored without that, Windows sometimes left it down (or up but behind the others).
+                TapAlt();
+                AllowSetForegroundWindow(ASFW_ANY);
                 ShowWindow(h, SW_RESTORE);
-                // An app running as administrator: Windows refuses that to Wibn (it isn't one), but lets
+                // An app running as administrator (or some store apps): Windows refuses that to Wibn, but lets
                 // Alt+Tab's own way through, and that brings it back to the front as well.
-                if (IsIconic(h)) { SwitchToThisWindow(h, true); return; }
+                if (IsIconic(h)) SwitchToThisWindow(h, true);
+                CheckShown(h, before);   // and looked at again a moment later: once in a while it still stayed down
+                if (IsIconic(h)) return;
             }
             // Above every window right away, even if Windows refuses to give it the keyboard
             // (a short "always on top" and back; skipped for windows that are on top by themselves).
@@ -807,11 +814,7 @@ namespace WinPlus
                 SetWindowPosApps(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_RAISE);
             }
             if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
-            // Windows only lets the app that got the last input change the front window, and
-            // Wibn's bar never takes the focus. A tap of Alt counts as Wibn's input (an empty
-            // key isn't always enough); Alt down and up together opens no menu.
-            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
-            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+            TapAlt();
             if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
             // Borrow the front window's input for a moment.
             uint me = GetCurrentThreadId(), front = GetWindowThreadProcessId(GetForegroundWindow(), out _);
@@ -821,6 +824,50 @@ namespace WinPlus
             if (attached) AttachThreadInput(me, front, false);
             // Last: what Alt+Tab itself uses.
             if (GetForegroundWindow() != h) SwitchToThisWindow(h, true);
+        }
+
+        /// <summary>
+        /// Windows only lets the app that got the last input change the front window, and Wibn's bar never takes
+        /// the focus. A tap of Alt counts as Wibn's input (an empty key isn't always enough); Alt down and up
+        /// together opens no menu.
+        /// </summary>
+        private static void TapAlt()
+        {
+            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+        }
+
+        /// <summary>
+        /// A minimized window brought up from the bar is looked at again a little later: if it's still minimized,
+        /// or came up but stayed behind (the front window is still the one from before the click), it's brought up
+        /// once more. A different window in front by then (the user went on to something else) is left alone.
+        /// </summary>
+        private static void CheckShown(IntPtr h, IntPtr before)
+        {
+            int tries = 0;
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            timer.Tick += (_, _) =>
+            {
+                tries++;
+                if (!IsWindow(h)) { timer.Stop(); return; }
+                IntPtr fg = GetForegroundWindow();
+                if (fg == h && !IsIconic(h)) { timer.Stop(); return; }
+                if (fg != before && fg != IntPtr.Zero && !Ours.Contains(fg) && fg != h) { timer.Stop(); return; }
+                CrashLog.Note($"taskbar: window still not up after a click (try {tries}, minimized: {IsIconic(h)})");
+                if (IsIconic(h))
+                {
+                    TapAlt();
+                    ShowWindow(h, SW_RESTORE);
+                    if (IsIconic(h)) SwitchToThisWindow(h, true);
+                }
+                if (!IsIconic(h) && GetForegroundWindow() != h)
+                {
+                    TapAlt();
+                    if (!SetForegroundWindow(h) || GetForegroundWindow() != h) SwitchToThisWindow(h, true);
+                }
+                if (tries >= 2) timer.Stop();
+            };
+            timer.Start();
         }
 
         /// <summary>
@@ -1132,6 +1179,7 @@ namespace WinPlus
         [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr l);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
         [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] private static extern IntPtr GetClassLongPtr(IntPtr h, int index);
         [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);

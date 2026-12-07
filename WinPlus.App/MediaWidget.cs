@@ -48,6 +48,12 @@ namespace WinPlus
 
         private GlobalSystemMediaTransportControlsSessionManager? _manager;
         private GlobalSystemMediaTransportControlsSession? _session;
+        // Windows' list of sessions and its current one, read again only when Windows says they changed
+        // (not every second: each read made new Windows objects, and letting go of thousands of them on
+        // the finalizer thread crashed Wibn).
+        private IReadOnlyList<GlobalSystemMediaTransportControlsSession> _sessions = Array.Empty<GlobalSystemMediaTransportControlsSession>();
+        private GlobalSystemMediaTransportControlsSession? _current;
+        private bool _sessionsStale = true, _currentStale = true;
         private bool _running, _playing, _wide, _small;
         private TimeSpan _position, _length;
         private DateTimeOffset _positionAt;
@@ -164,6 +170,8 @@ namespace WinPlus
                 _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask();   // AsTask: back on the window's thread
                 if (!_running) return;
                 _manager.CurrentSessionChanged += OnCurrentSessionChanged;
+                _manager.SessionsChanged += OnSessionsChanged;
+                _sessionsStale = _currentStale = true;
                 PickSession();
             }
             catch (Exception ex) { CrashLog.Write("media widget", ex); }
@@ -205,12 +213,21 @@ namespace WinPlus
         {
             _running = false;
             _timer.Stop();
-            if (_manager != null) _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+            if (_manager != null)
+            {
+                _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+                _manager.SessionsChanged -= OnSessionsChanged;
+            }
             UseSession(null);
+            _sessions = Array.Empty<GlobalSystemMediaTransportControlsSession>();
+            _current = null;
+            _sessionsStale = _currentStale = true;
         }
 
         private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager m, CurrentSessionChangedEventArgs e) =>
-            Dispatcher.BeginInvoke(() => { if (_running) PickSession(); });
+            Dispatcher.BeginInvoke(() => { _currentStale = true; if (_running) PickSession(); });
+        private void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager m, SessionsChangedEventArgs e) =>
+            Dispatcher.BeginInvoke(() => { _sessionsStale = _currentStale = true; if (_running) PickSession(); });
 
         // Since when each app has been playing without a stop, and the apps that played long enough to count
         // (a video that plays by itself for a moment, a preview under the mouse, a short ad: never shown).
@@ -230,7 +247,19 @@ namespace WinPlus
             try
             {
                 var now = DateTime.UtcNow;
-                var sessions = _manager.GetSessions();
+                if (_sessionsStale)
+                {
+                    _sessionsStale = false;
+                    var list = _manager.GetSessions();
+                    _sessions = list.ToList();
+                    WinRtFree.Free(list);   // the list itself (not the sessions in it)
+                }
+                if (_currentStale)
+                {
+                    _currentStale = false;
+                    _current = _manager.GetCurrentSession();
+                }
+                var sessions = _sessions;
                 var playing = new List<GlobalSystemMediaTransportControlsSession>();
                 var seen = new HashSet<string>();
                 foreach (var s in sessions)
@@ -245,7 +274,7 @@ namespace WinPlus
                 foreach (var gone in _playingSince.Keys.Where(k => !seen.Contains(k)).ToList()) _playingSince.Remove(gone);
                 _played.RemoveWhere(k => !seen.Contains(k));   // the app closed: it has to be played again to count
 
-                var current = _manager.GetCurrentSession();
+                var current = _current;
                 bool Counts(GlobalSystemMediaTransportControlsSession? s) => s != null && _played.Contains(s.SourceAppUserModelId ?? "");
                 GlobalSystemMediaTransportControlsSession? pick =
                     current != null && playing.Any(p => p.SourceAppUserModelId == current.SourceAppUserModelId) ? current
@@ -263,7 +292,13 @@ namespace WinPlus
 
         private static bool IsPlaying(GlobalSystemMediaTransportControlsSession s)
         {
-            try { return s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+            try
+            {
+                var info = s.GetPlaybackInfo();
+                if (info == null) return false;
+                try { return info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+                finally { WinRtFree.Free(info); }
+            }
             catch { return false; }
         }
 
@@ -318,44 +353,52 @@ namespace WinPlus
             try
             {
                 var p = await s.TryGetMediaPropertiesAsync().AsTask();
-                if (version != _version || s != _session || p == null) return;
-                string title = p.Title ?? "";
-                string artist = string.IsNullOrWhiteSpace(p.Artist) ? p.AlbumArtist ?? "" : p.Artist;
-                _title.Text = title.Length > 0 ? title : Lang.T("بدون عنوان");
-                _artist.Text = artist;
-                _artist.Visibility = artist.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-                _app.Text = AppName(s.SourceAppUserModelId);
-                _app.Visibility = _app.Text.Length > 0 && !_small ? Visibility.Visible : Visibility.Collapsed;
-                if (Child != _layout) Child = _layout;
-
-                // With whether there's a picture yet: some apps (Harmoni, other WebView2 apps)
-                // send the name first and the picture a moment later.
-                string key = s.SourceAppUserModelId + "|" + title + "|" + artist + "|" + (p.Thumbnail != null);
-                if (key == _coverKey) return;
-                _coverKey = key;
-                ImageSource? image = null;
-                if (p.Thumbnail != null)
-                {
-                    using var stream = await p.Thumbnail.OpenReadAsync().AsTask();
-                    using var net = stream.AsStreamForRead();
-                    var copy = new MemoryStream();
-                    await net.CopyToAsync(copy);
-                    copy.Position = 0;
-                    var bmp = new BitmapImage();
-                    bmp.BeginInit();
-                    bmp.CacheOption = BitmapCacheOption.OnLoad;
-                    bmp.DecodePixelWidth = 300;
-                    bmp.StreamSource = copy;
-                    bmp.EndInit();
-                    bmp.Freeze();
-                    image = bmp;
-                }
-                if (version != _version) return;
-                _coverImage.ImageSource = image;
-                _cover.Background = image != null ? _coverImage : _coverBack;
-                _coverNote.Visibility = image != null ? Visibility.Collapsed : Visibility.Visible;
+                if (p == null) return;
+                try { await ShowMedia(s, p, version); }
+                finally { WinRtFree.Free(p); }
             }
             catch (Exception ex) { CrashLog.Write("media widget", ex); }
+        }
+
+        private async Task ShowMedia(GlobalSystemMediaTransportControlsSession s, GlobalSystemMediaTransportControlsSessionMediaProperties p, int version)
+        {
+            var thumb = p.Thumbnail;   // not freed: Windows may hand out this same one again
+            if (version != _version || s != _session) return;
+            string title = p.Title ?? "";
+            string artist = string.IsNullOrWhiteSpace(p.Artist) ? p.AlbumArtist ?? "" : p.Artist;
+            _title.Text = title.Length > 0 ? title : Lang.T("بدون عنوان");
+            _artist.Text = artist;
+            _artist.Visibility = artist.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _app.Text = AppName(s.SourceAppUserModelId);
+            _app.Visibility = _app.Text.Length > 0 && !_small ? Visibility.Visible : Visibility.Collapsed;
+            if (Child != _layout) Child = _layout;
+
+            // With whether there's a picture yet: some apps (Harmoni, other WebView2 apps)
+            // send the name first and the picture a moment later.
+            string key = s.SourceAppUserModelId + "|" + title + "|" + artist + "|" + (thumb != null);
+            if (key == _coverKey) return;
+            _coverKey = key;
+            ImageSource? image = null;
+            if (thumb != null)
+            {
+                using var stream = await thumb.OpenReadAsync().AsTask();
+                using var net = stream.AsStreamForRead();
+                var copy = new MemoryStream();
+                await net.CopyToAsync(copy);
+                copy.Position = 0;
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth = 300;
+                bmp.StreamSource = copy;
+                bmp.EndInit();
+                bmp.Freeze();
+                image = bmp;
+            }
+            if (version != _version) return;
+            _coverImage.ImageSource = image;
+            _cover.Background = image != null ? _coverImage : _coverBack;
+            _coverNote.Visibility = image != null ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void ShowPlayback()
@@ -365,15 +408,20 @@ namespace WinPlus
             try
             {
                 var info = s.GetPlaybackInfo();
-                _playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                _playGlyph.Text = _playing ? GPause : GPlay;
-                _play.ToolTip = _playing ? Lang.T("إيقاف مؤقت") : Lang.T("شغّل");
+                if (info == null) return;   // the app just closed
                 var c = info.Controls;
-                _prev.IsEnabled = c.IsPreviousEnabled;
-                _next.IsEnabled = c.IsNextEnabled;
-                _play.IsEnabled = c.IsPlayPauseToggleEnabled || c.IsPlayEnabled || c.IsPauseEnabled;
-                _seekEnabled = c.IsPlaybackPositionEnabled;
-                _seek.Cursor = _seekEnabled ? Cursors.Hand : null;
+                try
+                {
+                    _playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                    _playGlyph.Text = _playing ? GPause : GPlay;
+                    _play.ToolTip = _playing ? Lang.T("إيقاف مؤقت") : Lang.T("شغّل");
+                    _prev.IsEnabled = c.IsPreviousEnabled;
+                    _next.IsEnabled = c.IsNextEnabled;
+                    _play.IsEnabled = c.IsPlayPauseToggleEnabled || c.IsPlayEnabled || c.IsPauseEnabled;
+                    _seekEnabled = c.IsPlaybackPositionEnabled;
+                    _seek.Cursor = _seekEnabled ? Cursors.Hand : null;
+                }
+                finally { WinRtFree.Free(c); WinRtFree.Free(info); }
                 ShowTimeline();
             }
             catch (Exception ex) { CrashLog.Write("media widget", ex); }
@@ -386,9 +434,14 @@ namespace WinPlus
             try
             {
                 var t = s.GetTimelineProperties();
-                _length = t.EndTime - t.StartTime;
-                _position = t.Position - t.StartTime;
-                _positionAt = t.LastUpdatedTime;
+                if (t == null) return;   // the app just closed (this was a NullReferenceException before)
+                try
+                {
+                    _length = t.EndTime - t.StartTime;
+                    _position = t.Position - t.StartTime;
+                    _positionAt = t.LastUpdatedTime;
+                }
+                finally { WinRtFree.Free(t); }
                 ShowPosition();
             }
             catch (Exception ex) { CrashLog.Write("media widget", ex); }
