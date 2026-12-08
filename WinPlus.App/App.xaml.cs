@@ -30,10 +30,13 @@ namespace WinPlus
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+            bool probe = e.Args.Length == 0 || (e.Args.Length == 1 && e.Args[0] == "--tray");
+            if (probe) BootProbe.Begin(e.Args.Length == 1);   // TEMPORARY: boot.log, how long starting takes
             // Settings brought in from a file (General settings → Bring in settings): before anything reads one,
             // the language too. Not in the helper processes.
             if (e.Args.Length == 0) SettingsTransfer.ApplyPending();
             Lang.Init(this);  // Arabic or English, before any window
+            if (probe) BootProbe.Mark("settings brought in + language");
 
             // Helper mode: WinPlus.exe --inject <pid> <dll> <endpoint>
             // Loading into another process runs in a throwaway child process,
@@ -76,6 +79,7 @@ namespace WinPlus
 
             // Every right-click menu in Wibn (widgets, taskbars, info bar…) opens as the desktop's glass menu.
             GlassMenu.Install();
+            if (probe) BootProbe.Mark("glass menu installed");
 
             // Guard of Wibn's taskbar: brings Windows' taskbar back if Wibn dies or freezes.
             if (e.Args.Length == 2 && e.Args[0] == "--taskbar-guard")
@@ -173,13 +177,16 @@ namespace WinPlus
 
             CrashLog.Note($"started ({(e.Args.Contains("--tray") ? "with Windows" : "by hand")})");
             CrashLog.CheckLastRun();   // closed by a crash last time? Windows' report of it goes into crash.log
+            BootProbe.Mark("last run's crash check");
             SessionEnding += (_, _) => CrashLog.CleanExit();   // Windows shutting down / signing out: not a crash
             SettingsStore.AppActive = Features.IsOn("taskbar");
             SettingsStore.EnsureStartup();
+            BootProbe.Mark("startup entry checked");
 
             _window = new MainWindow();
             _window.Hidden += (_, _) => TrimMemory();
             WindowPin.KeepNormal(_window);   // a normal window, never above the others unless pinned
+            BootProbe.Mark("main window made");
 
             var menu = new Forms.ContextMenuStrip { RightToLeft = Lang.English ? Forms.RightToLeft.No : Forms.RightToLeft.Yes };
             menu.Items.Add(Lang.T("فتح الإعدادات"), null, (_, _) => ShowWindow());
@@ -193,10 +200,14 @@ namespace WinPlus
                 ContextMenuStrip = menu,
             };
             _tray.DoubleClick += (_, _) => ShowWindow();
+            BootProbe.Mark("tray icon");
 
             CreateMessageWindow();
+            BootProbe.Mark("message window + shortcuts");
             WindowDrag.Start();   // knows when a window is being dragged (Wibn does less meanwhile)
+            BootProbe.Mark("window drag watch");
             TaskbarPlacement.ApplyAutoHideMode();
+            BootProbe.Mark("auto-hide mode");
             ApplyFeatures(starting: true);  // only what the user chose runs
             _ = Task.Run(ConvertHistory.Cleanup);  // drop originals older than 30 days
             _ = Task.Run(FileUndo.FinishAll);      // undo steps left from last time can't be undone now
@@ -217,6 +228,7 @@ namespace WinPlus
             if (!e.Args.Contains("--tray"))
             {
                 ShowWindow();
+                BootProbe.Mark("main window shown");
             }
 
             if (Features.IsOn("taskbar")) _ = ConnectAsync();
@@ -246,6 +258,7 @@ namespace WinPlus
             };
             updateTimer.Start();
             if (_tray != null) _tray.BalloonTipClicked += (_, _) => ShowWindow();
+            BootProbe.Mark("OnStartup done");
         }
 
         /// <summary>Starts / stops the background parts to match the chosen features.</summary>
@@ -259,19 +272,27 @@ namespace WinPlus
                 if (taskbar) _ = ConnectAsync();
             }
             TaskbarPlacement.ApplyAutoHideMode();
+            if (starting) BootProbe.Mark("  auto-hide mode");
             CustomTaskbar.Apply();   // Wibn's own taskbar, if chosen
+            if (starting) BootProbe.Mark("  Wibn's taskbar");
             InfoBar.Apply();         // the extra info bar, if chosen
+            if (starting) BootProbe.Mark("  info bar");
             StartMenu.Apply();       // Wibn's Start menu, if chosen
+            if (starting) BootProbe.Mark("  Start menu");
             MemoryTrim.StartIdle();
             if (Features.IsOn("discord")) DiscordTrim.Apply();   // Discord's memory it doesn't use, while it's not in front  // memory nothing uses goes back to Windows now and then
+            if (starting) BootProbe.Mark("  memory trim + Discord");
             VideoDownloader.Refresh();
             ScreenCapture.Refresh();  // its shortcuts, and the "last minute" recording if on
+            if (starting) BootProbe.Mark("  video downloader + screen capture");
             Wallpapers.Refresh();     // its shortcut, and a video wallpaper back on the desktop
+            if (starting) BootProbe.Mark("  wallpapers");
             // Glass taskbar (TaskbarStyle 1) is drawn by the DLL inside the taskbar now.
             if (SettingsStore.TaskbarStyle > 1) SettingsStore.TaskbarStyle = 0;   // the old "see-through" look is gone
 
             if (Features.IsOn("lock") && FileLockShell.Enabled) FileLockShell.Register();  // keeps it pointing at this exe
             else FileLockShell.Unregister();
+            if (starting) BootProbe.Mark("  file lock menu");
 
             if (Features.IsOn("downloads"))
             {
@@ -283,15 +304,20 @@ namespace WinPlus
                 DownloadsOrganizer.Stop();
                 DownloadsOrganizer.UnregisterShell();
             }
+            if (starting) BootProbe.Mark("  downloads organizer");
 
             if (Features.IsOn("widgets")) Widgets.Start(); else Widgets.Stop();
+            if (starting) BootProbe.Mark("  widgets");
             Appointments.StartReminders();   // the calendar's notifications (once)
             if (starting) GameBoost.RecoverAtStart(); else GameBoost.Refresh();   // game booster: watches for games
+            if (starting) BootProbe.Mark("  reminders + game booster");
 
             DragSpaceHook.Refresh();  // Space / R / C while dragging a file → convert / resize / compress
             MinimizeAnim.Refresh();   // Wibn's own minimize animation (genie…)
+            if (starting) BootProbe.Mark("  drag keys + minimize animation");
             WindowPin.Refresh();      // the pin button beside the windows' own buttons, if on
             FolderViews.Refresh();    // one view for every folder, if on
+            if (starting) BootProbe.Mark("  window pin + folder views");
         }
 
         /// <summary>The installer of a new version was started: get out of its way.</summary>
@@ -329,6 +355,7 @@ namespace WinPlus
             _window?.SetStatus(Lang.T("جاري الاتصال بالتاسك بار…"));
             SettingsStore.RetireRemovedTaskbarOptions();
             string status = await TaskbarInjector.EnsureLoadedAsync();
+            BootProbe.Mark("taskbar DLL connected: " + status);
             _window?.SetStatus(status);
             _window?.ShowRestartButton(TaskbarInjector.NeedsExplorerRestart);
         }

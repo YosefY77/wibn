@@ -662,7 +662,7 @@ namespace WinPlus
             public FfmpegMissingException() : base("FFmpeg is needed") { }
         }
 
-        internal static async Task RunFfmpegAsync(string[] args, IProgress<double>? progress, CancellationToken cancel)
+        internal static async Task RunFfmpegAsync(string[] args, IProgress<double>? progress, CancellationToken cancel, double knownSeconds = 0)
         {
             string exe = FindFfmpeg() ?? throw new FfmpegMissingException();
             var psi = new ProcessStartInfo(exe)
@@ -677,7 +677,7 @@ namespace WinPlus
 
             using var p = Process.Start(psi) ?? throw new InvalidOperationException("FFmpeg didn't start");
             try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }  // keep the PC responsive
-            double duration = 0;
+            double duration = knownSeconds;   // given when the output is shorter than the input (a cut)
             var errors = new StringBuilder();
             var errTask = Task.Run(async () =>
             {

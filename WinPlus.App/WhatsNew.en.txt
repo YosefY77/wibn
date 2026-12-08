@@ -1,6 +1,4 @@
 # What's new, one line per change (English). Lines starting with # are skipped.
-- Fixed: Wibn sometimes closed suddenly (mostly with the "Now playing" or battery widget on); it now lets go of Windows objects right away so it no longer crashes
-- New: a crash log (crash.log in AppData\Local\WinPlus) keeps the full details of any error, and if Wibn closed suddenly it copies Windows' report of it on the next start
-- Fixed: with many apps open, the taskbar's icons went past the ends of its glass; the taskbar now grows by one button for each app that opens (and shrinks for each one that closes) and its glass follows at once, even when the app opened while the taskbar was hidden (like a full-screen video), never shorter than the length you set
-- Fixed: a clip made from a sound and a picture arrived broken on Snapchat and some phones (it was 4 frames a second and up to 1920×1920); it's now 30 frames a second and at most 1920×1080 (or 1080×1920 for a tall picture), so it plays everywhere, and it takes only a few seconds even for a long song
-- Fixed: clicking a minimized app on the taskbar sometimes didn't bring it back; it now comes up every time, and if it lags it is brought up again a moment later
+- Changed: the Start menu's glass no longer lights up under the mouse; only its edges glow, like the taskbar's
+- New: Video editor: cut a video, remove its sound or add a sound over it, put pictures and text on it in any font and color, and hide parts of it (blur, pixels or black), with a timeline where everything added has its own layer and every sound shows its waves
+- New: Find a file: type the name of any file or folder (or a pattern like *.pdf) and it searches all your drives at once, showing results as it finds them; open the file or its folder, or copy its path

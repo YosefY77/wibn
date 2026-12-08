@@ -249,6 +249,8 @@ namespace WinPlus
         private ToolPage? _resizePage, _compressPage, _archivePage;
         private VideoPage? _videoPage;
         private AudioVideoPage? _audioVideoPage;
+        private VideoEditPage? _videoEditPage;
+        private FindFilesView? _findView;
         private UninstallPage? _uninstallPage;
         private DiscordPage? _discordPage;
         private StartMenuPage? _startMenuPage;
@@ -262,7 +264,7 @@ namespace WinPlus
 
         private FrameworkElement[] AllPages => new FrameworkElement[]
         {
-            PageTaskbar, PageDesktop, PageBig, PageTemp, PageDup, PageBin, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageDownloads, PageConvert, PageResize, PageCompress, PageArchive, PageAudioVideo, PageVideo, PageCapture, PageVolume, PageSpecs, PageGame, PageWidgets, PageGlass, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
+            PageTaskbar, PageDesktop, PageBig, PageFind, PageTemp, PageDup, PageBin, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageDownloads, PageConvert, PageResize, PageCompress, PageArchive, PageAudioVideo, PageVideoEdit, PageVideo, PageCapture, PageVolume, PageSpecs, PageGame, PageWidgets, PageGlass, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
         };
 
         private void OnNavChanged(object sender, RoutedEventArgs e)
@@ -277,6 +279,7 @@ namespace WinPlus
             FrameworkElement page = key switch
             {
                 "big" => Build(PageBig, () => BigHost.Content = _bigView ??= new BigFilesView()),
+                "find" => Build(PageFind, () => FindHost.Content = _findView ??= new FindFilesView()),
                 "temp" => Build(PageTemp, () => TempHost.Content = _tempView ??= new TempCleanView()),
                 "dup" => Build(PageDup, () => DupHost.Content = _dupView ??= new DuplicatesView()),
                 "bin" => Build(PageBin, () => BinHost.Content = _binView ??= new CleanupPage()),
@@ -293,6 +296,7 @@ namespace WinPlus
                 "compress" => Build(PageCompress, () => CompressHost.Content = _compressPage ??= new ToolPage(MediaTools.Mode.Compress)),
                 "archive" => Build(PageArchive, () => ArchiveHost.Content = _archivePage ??= new ToolPage(MediaTools.Mode.Archive)),
                 "audiovideo" => Build(PageAudioVideo, () => AudioVideoHost.Content = _audioVideoPage ??= new AudioVideoPage()),
+                "videoedit" => Build(PageVideoEdit, () => VideoEditHost.Content = _videoEditPage ??= new VideoEditPage()),
                 "video" => Build(PageVideo, () => VideoHost.Content = _videoPage ??= new VideoPage()),
                 "capture" => Build(PageCapture, () => CaptureHost.Content = _capturePage ??= new CapturePage()),
                 "volume" => Build(PageVolume, () => VolumeHost.Content = _volumePage ??= new VolumePage()),
@@ -383,6 +387,9 @@ namespace WinPlus
                 // Free the scan results; the page is rebuilt next time.
                 // Free the heavy pages; they are rebuilt next time.
                 _bigView?.Release();
+                _findView?.Release();
+                _findView = null;
+                FindHost.Content = null;
                 _dupView?.Release();
                 _bigView = null; _tempView = null; _dupView = null; _binView = null; _hotkeysPage = null; _desktopPage = null;
                 DesktopHost.Content = null;

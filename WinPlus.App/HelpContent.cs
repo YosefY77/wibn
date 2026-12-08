@@ -43,6 +43,8 @@ namespace WinPlus
             "compress" => Compress(),
             "archive" => Archive(),
             "audiovideo" => AudioVideo(),
+            "videoedit" => VideoEdit(),
+            "find" => Find(),
             "video" => Video(),
             "capture" => Capture(),
             "volume" => Volume(),
@@ -337,6 +339,39 @@ namespace WinPlus
             });
 
         // ---- Cleanup -----------------------------------------------------------------------------
+
+        private static HelpPage Find() => new(L("ابحث عن ملف", "Find a file"),
+            L("يدور لك على أي ملف أو مجلد في الجهاز باسمه.", "Finds any file or folder on your PC by its name."),
+            new[]
+            {
+                I("ابحث بالاسم", "Search by name",
+                  "اكتب اسم الملف أو جزء منه واضغط Enter أو \"ابحث\". يدور في كل الأقراص مع بعض (أو في القرص اللي تختاره)، والنتائج تطلع أول بأول وهو يدور. لو كتبت أكثر من كلمة لازم كلها تكون في الاسم بأي ترتيب. وتقدر تستخدم * و ? مثل *.pdf (كل ملفات PDF) أو صورة*. يطلع لك أول 3000 نتيجة، والأقرب للاسم اللي كتبته فوق.",
+                  "Type the file's name or part of it and press Enter or \"Search\". It looks through all your drives at once (or the one you pick), and results show while it searches. With more than one word, all of them must be in the name, in any order. You can use * and ?, like *.pdf (every PDF) or photo*. It shows up to 3000 results, the closest to what you typed first.",
+                  "تلقى ملف نسيت وين حطيته بثواني، بدون ما تفتح مجلد مجلد.",
+                  "Find a file you forgot where you put in seconds, without opening folder after folder.",
+                  a =>
+                  {
+                      a.Rect(14, 12, 222, 24, Panel, 6, 255, Line);
+                      a.Glyph(28, 24, "", 11, Muted);
+                      a.Text(42, 16, "report", 11, Ink);
+                      string[] names = { "report.docx", "report 2025.pdf", "old report.xlsx" };
+                      for (int i = 0; i < 3; i++)
+                      {
+                          a.File(30, 62 + i * 30, i == 1 ? "PDF" : "DOC", i == 1 ? Red : Blue, 0.6);
+                          a.Text(52, 54 + i * 30, names[i], 11, Ink);
+                      }
+                  }),
+                I("افتح أو روح لمكانه", "Open it or go to it",
+                  "دبل كليك على النتيجة (أو Enter) يفتحها. كليك يمين: \"فتح مكانه\" يفتح المجلد اللي فيه والملف محدد، و\"نسخ المسار\" ينسخ مكانه الكامل. \"وقّف البحث\" أو Esc يوقفه.",
+                  "Double-click a result (or Enter) to open it. Right-click: \"Open its location\" opens the folder it's in with the file selected, and \"Copy path\" copies its full path. \"Stop\" or Esc stops the search.",
+                  "توصل للملف نفسه أو لمجلده على طول.",
+                  "Get straight to the file or to its folder.",
+                  a =>
+                  {
+                      a.Folder(70, 70, 40);
+                      a.File(160, 70, "PDF", Red);
+                  }),
+            });
 
         private static HelpPage Big() => new(L("أكبر الملفات", "Biggest files"),
             L("يلقى لك الملفات اللي ماخذة أكثر مساحة في القرص.", "Finds the files taking the most space on your drive."),
@@ -767,6 +802,66 @@ namespace WinPlus
                       a.File(20, 70, "JPG", Blue);
                       a.Arrow(70, 64, 130, 64, Ink);
                       a.File(170, 40, "MP4", Purple, 1.5);
+                  }),
+            });
+
+        private static HelpPage VideoEdit() => new(L("معدّل المقاطع", "Video editor"),
+            L("تعدّل مقطعك: تقصه، تغيّر صوته، وتحط عليه صور وكتابة وتحجب منه أجزاء.", "Edit your video: cut it, change its sound, and put pictures and text on it or hide parts of it."),
+            new[]
+            {
+                I("قص المقطع", "Cut the video",
+                  "اضغط \"افتح المعدّل\" واختر مقطع، أو اسحبه على الصفحة. تحت المقطع شريط فيه مقبضين: حرّكهم ويبقى اللي بينهم بس. تقدر توقف عند أي لحظة وتضغط \"البداية من هنا\" أو \"النهاية هنا\". Space يشغّل ويوقّف، والأسهم تمشي إطار إطار (ومع Shift خمس ثواني). لما تخلص اضغط \"تصدير\" ويطلع مقطع MP4 جديد، والأصلي ما يتغير. يحتاج FFmpeg.",
+                  "Press \"Open the editor\" and pick a video, or drag it onto the page. Under the video is a bar with two handles: move them and only what's between them is kept. You can stop at any moment and press \"Start here\" or \"End here\". Space plays and pauses, the arrows step frame by frame (with Shift, five seconds). When you're done press \"Export\" and you get a new MP4; the original doesn't change. Needs FFmpeg.",
+                  "تشيل البداية والنهاية الزايدة بدون برنامج مونتاج كبير.",
+                  "Trim the extra start and end without a big editing program.",
+                  a =>
+                  {
+                      a.Rect(20, 40, 200, 50, Blue, 8, 0x40);
+                      a.Rect(70, 40, 100, 50, Blue, 0, 0xA0);
+                      a.Rect(66, 34, 8, 62, Blue, 3, 0xFF);
+                      a.Rect(166, 34, 8, 62, Blue, 3, 0xFF);
+                  }),
+                I("الصوت", "The sound",
+                  "من لوحة الخيارات تطفّي صوت المقطع الأصلي أو تعلّيه وتخفّضه، أو بضغطة على زر السماعة جنب المقطع في الشريط. ومن أداة \"صوت\" تضيف أغنية أو تعليق صوتي، وكل صوت يصير له طبقة في الشريط تبين موجاته: اسحبها عشان تغيّر متى يبدأ، واسحب طرفها عشان تقصها، وحدد علوه. تقدر تضيف أكثر من صوت.",
+                  "From the settings panel turn the original sound off or up and down, or click the speaker beside the video on the timeline. From the \"Audio\" tool add a song or a voice-over: each sound gets its own layer on the timeline showing its waves. Drag it to change when it starts, drag its edge to cut it, and set its volume. You can add more than one.",
+                  "تحط أغنية على مقطعك أو تشيل صوت مزعج بضغطة.",
+                  "Put a song on your clip, or remove an annoying sound, in one click.",
+                  a =>
+                  {
+                      a.Rect(20, 50, 200, 30, Blue, 6, 0x40);
+                      a.Rect(60, 34, 140, 6, Green, 3, 0xFF);
+                      a.Glyph(40, 30, "\uE8D6", 22, Green);
+                  }),
+                I("صور وكتابة", "Pictures and text",
+                  "\"أضف كتابة\" يحط كتابة فوق المقطع: اكتبها في اللوحة، واختر الخط من خطوط جهازك، والحجم واللون، وعريض أو بظل أو بخلفية داكنة. \"أضف صورة\" يحط صورة (مثل شعار). اسحب أي واحد بالماوس عشان تحركه، ومن الزاوية تكبره وتصغره. كليك يمين عليه: تكرره أو تقدّمه أو ترجّعه أو تحذفه.",
+                  "\"Add text\" puts text over the video: type it in the panel and pick the font (from your PC's fonts), its size and color, bold, a shadow or a dark box behind it. \"Add picture\" lays a picture on it (a logo, say). Drag either with the mouse to move it, and from its corner to make it bigger or smaller. Right-click it to duplicate it, bring it forward, send it back or delete it.",
+                  "عنوان أو اسمك أو شعارك على المقطع، بالشكل اللي تبيه.",
+                  "A title, your name or your logo on the video, looking the way you want.",
+                  a =>
+                  {
+                      a.Rect(20, 20, 200, 110, Blue, 8, 0x30);
+                      a.Center(120, 100, "Wibn", 20, Yellow, true);
+                      a.File(150, 30, "PNG", Purple);
+                  }),
+                I("احجب جزء", "Hide a part",
+                  "\"احجب جزء\" يحط مربع تحركه وتكبره فوق أي شي تبي تخفيه، مثل وجه أو رقم أو اسم. نوعه: تغبيش أو بكسلة (مربعات) أو مربع أسود، وتقدر تغيّر قوته.",
+                  "\"Hide a part\" lays a box you move and resize over anything you want hidden, like a face, a number or a name. Pick blur, pixels or a black box, and how strong it is.",
+                  "تنشر المقطع بدون ما تبين أشياء خاصة.",
+                  "Share the clip without showing private things.",
+                  a =>
+                  {
+                      a.Rect(20, 20, 200, 110, Blue, 8, 0x30);
+                      a.Dashed(80, 45, 70, 50, Ink, 0x90);
+                  }),
+                I("متى يطلع", "When it shows",
+                  "كل شي تضيفه (كتابة، صورة، حجب، صوت) يصير له طبقة في الشريط تحت. اسحب الطبقة يمين ويسار عشان تغيّر متى يطلع، واسحب طرفها عشان تطوّلها أو تقصّرها، واسحبها فوق أو تحت عشان تحطها قدام أو ورا غيرها. Ctrl مع عجلة الماوس يكبّر الشريط ويصغّره.",
+                  "Everything you add (text, picture, hiding, sound) gets its own layer on the timeline below. Drag the layer left and right to change when it shows, drag its edge to make it longer or shorter, and drag it up or down to put it in front of or behind others. Ctrl with the mouse wheel zooms the timeline.",
+                  "كتابة تطلع بلحظة معينة، أو تغبيش يتبع الشي اللي تخفيه.",
+                  "Text that shows at a certain moment, or a blur only while the thing you're hiding is there.",
+                  a =>
+                  {
+                      a.Rect(20, 60, 200, 26, Blue, 6, 0x40);
+                      a.Rect(90, 92, 70, 6, Orange, 3, 0xFF);
                   }),
             });
 

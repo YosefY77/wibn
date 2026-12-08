@@ -80,6 +80,8 @@
                                      Content="{local:Tr 'سلة المهملات'}" CommandParameter="bin" Checked="OnNavChanged"/>
 
                         <TextBlock Style="{StaticResource SideGroup}" Tag="tools" Text="{local:Tr 'الأدوات'}"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE721;"
+                                     Content="{local:Tr 'ابحث عن ملف'}" CommandParameter="find" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE765;"
                                      Content="{local:Tr 'اختصارات الكيبورد'}" CommandParameter="hotkeys" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7F8;"
@@ -104,6 +106,8 @@
                                      Content="{local:Tr 'ملف مضغوط'}" CommandParameter="archive" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8D6;"
                                      Content="{local:Tr 'صورة على صوت'}" CommandParameter="audiovideo" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE70F;"
+                                     Content="{local:Tr 'معدّل المقاطع'}" CommandParameter="videoedit" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE714;"
                                      Content="{local:Tr 'تحميل المقاطع'}" CommandParameter="video" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE722;"
@@ -245,6 +249,16 @@
                 <ContentControl x:Name="BigHost"/>
             </DockPanel>
 
+            <!-- Find a file (built when opened) -->
+            <DockPanel x:Name="PageFind" Margin="40,28,40,24" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'ابحث عن ملف'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}"
+                               Text="{local:Tr 'اكتب اسم الملف أو المجلد أو جزء منه، ويدور عليه في كل القرص. تقدر تستخدم * مثل *.pdf'}"/>
+                </StackPanel>
+                <ContentControl x:Name="FindHost"/>
+            </DockPanel>
+
             <!-- Temp files (built when opened) -->
             <DockPanel x:Name="PageTemp" Margin="40,28,40,24" Visibility="Collapsed">
                 <StackPanel DockPanel.Dock="Top">
@@ -384,6 +398,15 @@
                     <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'صورة على صوت'}"/>
                     <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'حط صورة على ملف MP3 ويصير مقطع MP4 تقدر تنشره في يوتيوب أو ترسله.'}"/>
                     <ContentControl x:Name="AudioVideoHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Video editor (built when opened) -->
+            <ScrollViewer x:Name="PageVideoEdit" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'معدّل المقاطع'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'قص مقطعك، شيل صوته أو ضيف صوت فوقه، وحط عليه صور وكتابة واحجب منه أجزاء.'}"/>
+                    <ContentControl x:Name="VideoEditHost"/>
                 </StackPanel>
             </ScrollViewer>
 

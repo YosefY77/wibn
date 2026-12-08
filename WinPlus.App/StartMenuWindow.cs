@@ -876,7 +876,7 @@ namespace WinPlus
             {
                 Point at = _card.TranslatePoint(new Point(0, 0), _host);
                 var glass = new LiquidGlass(this, _host, _card, new Thickness(at.X, at.Y, 0, 0), 16, GlassSettings.Widgets,
-                                            tint: Widgets.BackColor(), live: true, spot: TaskbarSpot, faceLight: 0.4);   // edges exactly like the taskbar's; the light on the big card under the mouse softer
+                                            tint: Widgets.BackColor(), live: true, spot: TaskbarSpot, faceLight: 0);   // edges exactly like the taskbar's; no light on the card's face under the mouse (only the edges glow)
                 if (!glass.Available) { ShowPlain(); return; }
                 _glass = glass;
                 // Its own color stays under the glass: the glass lets it through only while it's really on the

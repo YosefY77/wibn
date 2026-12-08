@@ -1,0 +1,88 @@
+<UserControl x:Class="WinPlus.FindFilesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:WinPlus">
+    <DockPanel>
+        <!-- What to look for, and where -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Card}" CornerRadius="8" Padding="16" Margin="0,0,0,12">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border CornerRadius="6" Background="#1E1F22" BorderBrush="#3F4147" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                       Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,2,0"/>
+                            <TextBlock x:Name="NameHint" Grid.Column="1" Text="{local:Tr 'اكتب اسم الملف أو جزء منه (مثل تقرير أو *.pdf)…'}"
+                                       Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0" IsHitTestVisible="False"/>
+                            <TextBox x:Name="NameBox" Grid.Column="1" Background="Transparent" BorderThickness="0"
+                                     Foreground="{StaticResource Fg}" CaretBrush="{StaticResource Fg}" Padding="6,7"
+                                     VerticalContentAlignment="Center" TextChanged="OnNameChanged" KeyDown="OnNameKeyDown"/>
+                        </Grid>
+                    </Border>
+                    <ComboBox x:Name="DriveBox" Grid.Column="1" Width="130" Margin="8,0,0,0" VerticalContentAlignment="Center"/>
+                    <Button x:Name="FindButton" Grid.Column="2" Style="{StaticResource AccentButton}" Content="{local:Tr 'ابحث'}"
+                            Margin="8,0,0,0" Click="OnFind"/>
+                    <Button x:Name="StopButton" Grid.Column="3" Style="{StaticResource FlatButton}" Content="{local:Tr 'وقّف البحث'}"
+                            Margin="8,0,0,0" Click="OnStop" Visibility="Collapsed"/>
+                </Grid>
+                <TextBlock x:Name="Status" Foreground="{StaticResource Muted}" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Results -->
+        <Border Background="{StaticResource Card}" CornerRadius="8" Padding="6">
+            <Grid>
+                <ListBox x:Name="ResultList" Background="Transparent" BorderThickness="0"
+                         ItemContainerStyle="{StaticResource FileRow}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         MouseDoubleClick="OnOpen" KeyDown="OnListKeyDown">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="{local:Tr 'فتح'}" Click="OnOpen"/>
+                            <MenuItem Header="{local:Tr 'فتح مكانه'}" Click="OnOpenLocation"/>
+                            <MenuItem Header="{local:Tr 'نسخ المسار'}" Click="OnCopyPath"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ToolTip="{Binding Path}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18"
+                                           Foreground="{Binding GlyphBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight"
+                                               HorizontalAlignment="Right"/>
+                                    <TextBlock Text="{Binding Folder}" Foreground="{StaticResource Muted}" FontSize="12"
+                                               TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight"
+                                               HorizontalAlignment="Right"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" FlowDirection="LeftToRight"
+                                               HorizontalAlignment="Right"/>
+                                    <TextBlock Text="{Binding DateText}" Foreground="{StaticResource Muted}" FontSize="12"
+                                               FlowDirection="LeftToRight" HorizontalAlignment="Right"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="EmptyHint" Text="{local:Tr 'اكتب اسم الملف واضغط Enter'}" Foreground="{StaticResource Muted}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+    </DockPanel>
+</UserControl>
