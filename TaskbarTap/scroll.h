@@ -23,12 +23,19 @@
 // centering, negative margins and our own shift don't confuse the math.
 //
 // Every method must run on the taskbar's UI thread.
+// The next check of Windows' "Taskbar alignment" reads the registry again (it's
+// otherwise read at most once a second, and a change in between was missed).
+void InvalidateAlignmentCache();
+
 class ScrollController : public std::enable_shared_from_this<ScrollController> {
    public:
     explicit ScrollController(winrt::Windows::UI::Xaml::FrameworkElement repeater);
 
     void Apply(const Settings& settings);  // enable, update or disable
     void Disable();
+    // Windows' taskbar alignment changed, or Wibn's taskbar was turned off: the apps go
+    // where Windows wants them again (centered or left), from a clean start.
+    void Realign();
     bool IsAlive() const;
     bool Owns(const winrt::Windows::UI::Xaml::FrameworkElement& repeater) const;
 

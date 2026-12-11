@@ -48,7 +48,73 @@ std::wstring ProcessName() {
     return s;
 }
 
+// Every taskbar puts its apps where Windows' alignment says, from a clean start.
+void RealignAll() {
+    InvalidateAlignmentCache();
+    std::lock_guard lock(g_mutex);
+    for (auto& entry : g_controllers) {
+        auto controller = entry.controller;
+        entry.queue.TryEnqueue([controller] {
+            try {
+                controller->Realign();
+            } catch (...) {
+                Log(L"Realign failed");
+            }
+        });
+    }
+}
+
+// Wibn writes "Realign" (a new number each time) when its own taskbar is turned off.
+void RealignIfAsked() {
+    static DWORD last = 0;
+    static bool first = true;
+    DWORD value = 0, size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"Realign", RRF_RT_REG_DWORD,
+                     nullptr, &value, &size) != ERROR_SUCCESS) {
+        value = 0;
+    }
+    bool changed = !first && value != last;
+    first = false;
+    last = value;
+    if (changed) {
+        Log(L"Realign asked by Wibn");
+        RealignAll();
+    }
+}
+
+// Background thread: wakes up when Windows' taskbar alignment (or anything else
+// in Explorer\Advanced) changes, so a change made in Windows' settings is never missed.
+void AlignmentWatchThread() {
+    HANDLE changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    while (true) {
+        HKEY key = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                          L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                          0, KEY_NOTIFY | KEY_READ, &key) != ERROR_SUCCESS) {
+            Sleep(5000);
+            continue;
+        }
+        DWORD last = 1, size = sizeof(last);
+        RegGetValueW(key, nullptr, L"TaskbarAl", RRF_RT_REG_DWORD, nullptr, &last, &size);
+        while (RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET,
+                                       changed, TRUE) == ERROR_SUCCESS) {
+            if (WaitForSingleObject(changed, INFINITE) != WAIT_OBJECT_0) break;
+            Sleep(50);
+            DWORD now = 1;
+            size = sizeof(now);
+            RegGetValueW(key, nullptr, L"TaskbarAl", RRF_RT_REG_DWORD, nullptr, &now, &size);
+            if (now == last) continue;   // something else in that key
+            last = now;
+            Log(L"Taskbar alignment changed in Windows: %lu", now);
+            RealignAll();
+        }
+        RegCloseKey(key);
+        Sleep(1000);
+    }
+}
+
 void PushSettings() {
+    RealignIfAsked();
     Settings settings = LoadSettings();
     Log(L"Settings: scroll=%d appActive=%d step=%d smooth=%d color=%d #%06X",
         settings.enabled, settings.appActive, settings.scrollStep,
@@ -71,6 +137,7 @@ void PushSettings() {
 
 // Background thread: wakes up whenever the settings key changes.
 void SettingsWatchThread() {
+    RealignIfAsked();   // remembers the current number: only a new one counts
     HANDLE changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     while (true) {
         HKEY key = nullptr;
@@ -393,6 +460,7 @@ class Tap : public winrt::implements<Tap, IObjectWithSite, winrt::non_agile> {
                 g_isExplorer = process == L"explorer.exe";
                 Log(L"TAP loaded into %s (pid %lu)", process.c_str(), GetCurrentProcessId());
                 std::thread(SettingsWatchThread).detach();
+                if (g_isExplorer) std::thread(AlignmentWatchThread).detach();
             });
 
             m_watcher = winrt::make_self<VisualTreeWatcher>(

@@ -4,6 +4,7 @@
 #include <winrt/Windows.UI.Xaml.Automation.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cwctype>
@@ -45,11 +46,13 @@ FrameworkElement FindDescendantByClass(DependencyObject root,
 
 // Windows 11 "Taskbar alignment": centered (the default) or left. Read at most
 // once a second (it's checked on every layout pass).
+std::atomic<bool> g_alignDirty{false};
+
 bool IsCenteredAlignment() {
     static ULONGLONG lastCheck = 0;
     static bool centered = true;
     ULONGLONG now = GetTickCount64();
-    if (now - lastCheck > 1000) {
+    if (now - lastCheck > 1000 || g_alignDirty.exchange(false)) {
         lastCheck = now;
         DWORD value = 1, size = sizeof(value);
         if (RegGetValueW(HKEY_CURRENT_USER,
@@ -286,6 +289,19 @@ void ScrollController::Disable() {
     }
     m_items.clear();
     Log(L"Disabled");
+}
+
+void InvalidateAlignmentCache() {
+    g_alignDirty = true;
+}
+
+void ScrollController::Realign() {
+    InvalidateAlignmentCache();
+    ResetCentering();
+    if (!m_enabled) return;
+    Log(L"Realign");
+    if (auto repeater = m_repeater.get()) repeater.InvalidateMeasure();
+    Update();
 }
 
 void ScrollController::ResetCentering() {

@@ -1,4 +1,2 @@
 # What's new, one line per change (English). Lines starting with # are skipped.
-- Improved: "Find a file" is much faster: files Windows' index knows (Desktop, Documents, Downloads…) show instantly, the rest of the drives are searched along several paths at once, and the Windows folder is only searched if you choose
-- New: a "Reset" button in General settings puts all of Wibn's options back the way they were when installed; your lists, the language and the features stay, and your current settings are backed up first
-- Fixed: turning off Wibn's taskbar brings Windows' taskbar back with its own alignment (centered if it was), instead of leaving its apps on the left
+- Fixed: turning off Wibn's taskbar brings Windows' taskbar back with its own alignment (centered if it was), and changing the alignment in Windows' settings (center/left) works right away

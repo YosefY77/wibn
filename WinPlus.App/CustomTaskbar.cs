@@ -525,7 +525,17 @@ namespace WinPlus
             // Once Windows' taskbar is showing again, the add-on in explorer centers its apps again
             // (as the user had them), instead of leaving them at the left.
             var recenter = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
-            recenter.Tick += (_, _) => { recenter.Stop(); TaskbarInjector.SignalRefresh(); };
+            recenter.Tick += (_, _) =>
+            {
+                recenter.Stop();
+                // The add-on watches its settings key (a named event doesn't reach it): a new number = "realign".
+                try
+                {
+                    using var k = Registry.CurrentUser.CreateSubKey(@"Software\WinPlus\TaskbarScroll");
+                    k.SetValue("Realign", Environment.TickCount & 0x7FFFFFFF, RegistryValueKind.DWord);
+                }
+                catch { }
+            };
             recenter.Start();
         }
 
