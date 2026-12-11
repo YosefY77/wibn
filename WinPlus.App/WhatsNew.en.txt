@@ -1,4 +1,4 @@
 # What's new, one line per change (English). Lines starting with # are skipped.
-- Changed: the Start menu's glass no longer lights up under the mouse; only its edges glow, like the taskbar's
-- New: Video editor: cut a video, remove its sound or add a sound over it, put pictures and text on it in any font and color, and hide parts of it (blur, pixels or black), with a timeline where everything added has its own layer and every sound shows its waves
-- New: Find a file: type the name of any file or folder (or a pattern like *.pdf) and it searches all your drives at once, showing results as it finds them; open the file or its folder, or copy its path
+- Improved: "Find a file" is much faster: files Windows' index knows (Desktop, Documents, Downloads…) show instantly, the rest of the drives are searched along several paths at once, and the Windows folder is only searched if you choose
+- New: a "Reset" button in General settings puts all of Wibn's options back the way they were when installed; your lists, the language and the features stay, and your current settings are backed up first
+- Fixed: turning off Wibn's taskbar brings Windows' taskbar back with its own alignment (centered if it was), instead of leaving its apps on the left

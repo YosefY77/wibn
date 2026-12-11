@@ -136,6 +136,11 @@ class ScrollController : public std::enable_shared_from_this<ScrollController> {
     // second and centering pauses for a few seconds.
     ULONGLONG m_fixWindowStart = 0, m_centerPausedUntil = 0;
     int m_fixCount = 0;
+    // Windows' taskbar is hidden (Wibn's own taskbar is up): nothing is measured then, and
+    // the centering starts over once it shows again (sizes read while hidden are wrong and
+    // left the apps at the left).
+    bool m_hostHidden = false;
+    void ResetCentering();
     double m_lastLoggedStart = -1, m_lastLoggedEnd = -1, m_lastLoggedLast = -1;
     winrt::Windows::Foundation::IInspectable m_wheelHandler{nullptr};
     winrt::event_token m_layoutToken{};

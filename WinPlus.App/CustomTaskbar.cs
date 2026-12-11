@@ -522,6 +522,11 @@ namespace WinPlus
             Set("Active", 0);
             StopGuard();
             CrashLog.Note("custom taskbar off");
+            // Once Windows' taskbar is showing again, the add-on in explorer centers its apps again
+            // (as the user had them), instead of leaving them at the left.
+            var recenter = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            recenter.Tick += (_, _) => { recenter.Stop(); TaskbarInjector.SignalRefresh(); };
+            recenter.Start();
         }
 
         /// <summary>Every quarter second: keep Windows' taskbars hidden, our bars in place, and out of the way of full-screen apps.</summary>

@@ -26,6 +26,7 @@ namespace WinPlus
         private const string Format = "wibn-settings";
         private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinPlus");
         private static string PendingPath => Path.Combine(Folder, "settings-pending.wibn");
+        private static string ResetPath => Path.Combine(Folder, "settings-reset.pending");
         public static string BackupPath => Path.Combine(Folder, "settings-backup.wibn");
 
         /// <summary>The taskbar pins this PC had before settings were brought in (from settings-backup.wibn), or none.</summary>
@@ -163,9 +164,64 @@ namespace WinPlus
             }
         }
 
-        /// <summary>At start, before anything reads a setting: a file brought in is applied (once).</summary>
+        // ---- Back to the defaults ----------------------------------------------------------------------
+
+        /// <summary>
+        /// Kept by a reset: not options but the user's own things (their lists, pins, shortcuts), what Wibn must
+        /// remember to give Windows back (anything skipped by the export: originals, locked files…), the language
+        /// and which features are on.
+        /// </summary>
+        private static readonly HashSet<string> KeepOnReset = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Language", @"Hotkeys\List", @"Wallpapers\List", @"Wallpapers\Current", @"Sidebar\Favorites",
+            @"StartMenu\Pins", @"StartMenu\PinsSet", @"StartMenu\TaskExe", @"Phone\Port", @"TaskbarScroll\AutoHideActive",
+        };
+
+        private static bool KeptOnReset(string path, string name) =>
+            path.Equals("Features", StringComparison.OrdinalIgnoreCase)
+            || KeepOnReset.Contains(path.Length == 0 ? name : path + "\\" + name)
+            || Skipped(path, name);
+
+        /// <summary>Every setting goes back to its default at the next start (the current ones are saved first).</summary>
+        public static void RequestReset()
+        {
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(ResetPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+        }
+
+        private static void ApplyReset()
+        {
+            if (!File.Exists(ResetPath)) return;
+            try
+            {
+                try { Export(BackupPath); } catch (Exception ex) { CrashLog.Write("settings backup", ex); }   // what it had before
+                using (var root = Registry.CurrentUser.OpenSubKey(Root, writable: true))
+                    if (root != null) ClearKey(root, "");
+                CrashLog.Note("settings reset to defaults");
+            }
+            catch (Exception ex) { CrashLog.Write("settings reset", ex); }
+            finally { try { File.Delete(ResetPath); } catch { } }
+        }
+
+        /// <summary>Removes the values of the settings (the keys themselves stay).</summary>
+        private static void ClearKey(RegistryKey key, string path)
+        {
+            foreach (var name in key.GetValueNames())
+            {
+                if (KeptOnReset(path, name)) continue;
+                try { key.DeleteValue(name, false); } catch (Exception ex) { CrashLog.Write("settings reset " + name, ex); }
+            }
+            foreach (var sub in key.GetSubKeyNames())
+            {
+                using var child = key.OpenSubKey(sub, writable: true);
+                if (child != null) ClearKey(child, path.Length == 0 ? sub : path + "\\" + sub);
+            }
+        }
+
+        /// <summary>At start, before anything reads a setting: a reset, or a file brought in, is applied (once).</summary>
         public static void ApplyPending()
         {
+            ApplyReset();
             if (!File.Exists(PendingPath)) return;
             try
             {

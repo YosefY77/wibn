@@ -573,6 +573,18 @@
                         </DockPanel>
                     </Border>
 
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="{local:Tr 'إعادة تعيين'}"
+                                    Click="OnResetSettings" VerticalAlignment="Center" Margin="0"/>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE777;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'إعادة تعيين الإعدادات'}"/>
+                                <TextBlock Style="{StaticResource RowDesc}" Text="{local:Tr 'رجّع كل خيارات Wibn مثل أول ما ثبّته. قوائمك (الاختصارات، الخلفيات، المثبّتة، الملفات المقفلة) واللغة والميزات تبقى، وإعداداتك الحالية تنحفظ احتياط'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
                     <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'التحديثات'}"/>
                     <Border Style="{StaticResource Row}">
                         <DockPanel>

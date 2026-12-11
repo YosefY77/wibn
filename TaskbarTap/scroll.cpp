@@ -62,6 +62,18 @@ bool IsCenteredAlignment() {
     return centered;
 }
 
+// Explorer's own main taskbar is showing (Wibn hides all of them together). Wibn has a
+// window of that class too, so only one of this process counts.
+bool TaskbarShown() {
+    HWND h = nullptr;
+    while ((h = FindWindowExW(nullptr, h, L"Shell_TrayWnd", nullptr)) != nullptr) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (pid == GetCurrentProcessId()) return IsWindowVisible(h) != FALSE;
+    }
+    return true;
+}
+
 bool IsVerticalTaskbar(const FrameworkElement& repeater) {
     if (auto xamlRoot = repeater.XamlRoot()) {
         auto size = xamlRoot.Size();
@@ -138,6 +150,7 @@ void ScrollController::Enable() {
     if (!repeater) return;
 
     m_enabled = true;
+    ResetCentering();
     m_vertical = IsVerticalTaskbar(repeater);
     Log(L"Enable: vertical=%d size=%.0fx%.0f", m_vertical,
         repeater.ActualWidth(), repeater.ActualHeight());
@@ -275,6 +288,15 @@ void ScrollController::Disable() {
     Log(L"Disabled");
 }
 
+void ScrollController::ResetCentering() {
+    m_centerHold = false;
+    m_centerHoldWidth = 0;
+    m_haveCenterSample = false;
+    m_centerGain = 1;
+    m_centerPausedUntil = 0;
+    m_fixCount = 0;
+}
+
 void ScrollController::ApplyMargin(const FrameworkElement& repeater,
                                    bool vertical) {
     if (m_marginApplied && m_marginVertical != vertical) {
@@ -319,6 +341,18 @@ void ScrollController::Update() {
     if (!m_enabled || m_updating) return;
     auto repeater = m_repeater.get();
     if (!repeater || !repeater.XamlRoot()) return;
+
+    // Windows' taskbar hidden (Wibn's taskbar, or "hide in full screen"): leave it as it is.
+    if (!TaskbarShown()) {
+        if (!m_hostHidden) Log(L"Taskbar hidden: not measuring");
+        m_hostHidden = true;
+        return;
+    }
+    if (m_hostHidden) {
+        m_hostHidden = false;
+        ResetCentering();
+        Log(L"Taskbar shown again: centering starts over");
+    }
 
     m_updating = true;
     struct Reset {

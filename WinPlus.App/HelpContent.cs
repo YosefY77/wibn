@@ -361,6 +361,16 @@ namespace WinPlus
                           a.Text(52, 54 + i * 30, names[i], 11, Ink);
                       }
                   }),
+                I("ليش سريع", "Why it's fast",
+                  "أول شي يسأل فهرس ويندوز، فالملفات اللي في سطح المكتب والمستندات والتحميلات وغيرها تطلع على طول. وبنفس الوقت يمر على الأقراص بأكثر من مسار مع بعض عشان يلقى الباقي. مجلد ويندوز نفسه ما يدور فيه إلا لو فعّلت \"ابحث في ملفات ويندوز كمان\"، لأنه فيه مئات الآلاف من ملفات النظام اللي غالبًا ما تدورها.",
+                  "First it asks Windows' index, so files in your Desktop, Documents, Downloads and the like show at once. At the same time it walks the drives along several paths together to find the rest. Windows' own folder is only searched if you tick \"Search Windows' own files too\", since it holds hundreds of thousands of system files you rarely look for.",
+                  "النتائج اللي تبيها تطلع بثانية بدل ما تنتظر القرص كله.",
+                  "The results you want show in a second instead of waiting for the whole drive.",
+                  a =>
+                  {
+                      for (int i = 0; i < 4; i++) a.Rect(30 + i * 10, 30 + i * 22, 150, 6, i == 0 ? Green : Blue, 3, 0xFF);
+                      a.Glyph(200, 40, "", 26, Yellow);
+                  }),
                 I("افتح أو روح لمكانه", "Open it or go to it",
                   "دبل كليك على النتيجة (أو Enter) يفتحها. كليك يمين: \"فتح مكانه\" يفتح المجلد اللي فيه والملف محدد، و\"نسخ المسار\" ينسخ مكانه الكامل. \"وقّف البحث\" أو Esc يوقفه.",
                   "Double-click a result (or Enter) to open it. Right-click: \"Open its location\" opens the folder it's in with the file selected, and \"Copy path\" copies its full path. \"Stop\" or Esc stops the search.",
@@ -1450,6 +1460,16 @@ namespace WinPlus
                       a.Rect(84, 62, 90, 6, Muted, 3, 0x90);
                       a.Rect(84, 76, 80, 6, Muted, 3, 0x90);
                       a.Rect(150, 88, 30, 12, Blue, 4);
+                  }),
+                I("إعادة تعيين الإعدادات", "Reset settings",
+                  "\"إعادة تعيين\" يرجّع كل خيارات Wibn مثل أول ما ثبّته: التاسك بار والأشرطة والزجاج والحركات والألوان وغيرها، وWibn يعيد التشغيل. لون التحديد ومؤشر الماوس يرجعون مثل ما كانوا في ويندوز. اللي يبقى: قوائمك (الاختصارات، الخلفيات، البرامج المثبّتة، المفضلة، الملفات المقفلة) واللغة والميزات اللي مشغّلها. وقبلها إعداداتك الحالية تنحفظ في settings-backup.wibn داخل مجلد Wibn، ولو ندمت ترجعها من \"جيب من ملف\".",
+                  "\"Reset\" puts all of Wibn's options back the way they were when you installed it: the taskbar, the bars, glass, animations, colors and the rest, and Wibn restarts. The selection color and the mouse pointer go back to how Windows had them. What stays: your lists (shortcuts, wallpapers, pinned apps, favorites, locked files), the language and the features you have on. Your current settings are saved first in settings-backup.wibn in Wibn's folder; if you change your mind, bring them back with \"Load from a file\".",
+                  "لو خرّبت شكل Wibn بتجارب كثيرة، ترجع للبداية بضغطة وبدون ما تخسر قوائمك.",
+                  "If lots of tweaking messed up how Wibn looks, start over in one click without losing your lists.",
+                  a =>
+                  {
+                      a.Screen();
+                      a.Glyph(120, 66, "", 40, Blue);
                   }),
                 I("خيار التثبيت في قائمة النافذة", "Pin option in the window menu",
                   "شغّل \"خيار التثبيت في قائمة النافذة\" من الإعدادات العامة، وبعدها كليك يمين على شريط عنوان أي نافذة (أو Alt+Space) تطلع قائمتها اللي فيها التصغير والتكبير والإغلاق، وفيها خيار جديد قبل الإغلاق: \"Pin on top\" مع أيقونة دبوس. تختاره وتصير النافذة فوق كل النوافذ حتى لو ضغطت على غيرها، ويطلع جنبه علامة صح. تختاره مرة ثانية وترجع النافذة عادية. يطلع الخيار في النافذة من أول ما تصير قدامك. بعض البرامج اللي تسوي قائمة شريط العنوان بنفسها (مثل كروم) ما يطلع فيها، ونوافذ البرامج اللي تشتغل كمسؤول ما يقدر Wibn يثبّتها. لو طفيت الخيار أو سكّرت Wibn ينشال من القوائم. ونافذة Wibn نفسها ما تبقى فوق النوافذ إلا إذا ثبّتها من قائمتها.",

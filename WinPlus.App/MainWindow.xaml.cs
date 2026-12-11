@@ -550,6 +550,27 @@ namespace WinPlus
             ((App)Application.Current).RestartApp();   // applied at the start, before anything reads a setting
         }
 
+        private void OnResetSettings(object sender, RoutedEventArgs e)
+        {
+            var answer = MessageBox.Show(this, Lang.T("كل خيارات Wibn بترجع مثل أول ما ثبّته، وWibn بيعيد التشغيل. قوائمك (الاختصارات، الخلفيات، المثبّتة، الملفات المقفلة) واللغة والميزات تبقى. إعداداتك الحالية تنحفظ قبلها احتياط، وتقدر ترجعها من \"جيب من ملف\" (settings-backup.wibn). أكمل؟"), "Wibn",
+                                         MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No, Lang.MsgOptions);
+            if (answer != MessageBoxResult.Yes) return;
+            try
+            {
+                // What Wibn changed in Windows itself goes back now, while it still knows how.
+                if (SelectionColor.Enabled) SelectionColor.Enabled = false;
+                if (CursorTool.Enabled) { CursorTool.Reset(); CursorTool.Enabled = false; }
+                SettingsTransfer.RequestReset();
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("settings reset", ex);
+                MessageBox.Show(this, Lang.T("ما قدرت أرجّع الإعدادات") + Environment.NewLine + ex.Message, "Wibn", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK, Lang.MsgOptions);
+                return;
+            }
+            ((App)Application.Current).RestartApp();   // applied at the start, before anything reads a setting
+        }
+
         private void OnWindowPinChanged(object sender, RoutedEventArgs e)
         {
             if (_loading) return;
