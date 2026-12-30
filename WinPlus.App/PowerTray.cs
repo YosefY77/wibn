@@ -35,8 +35,6 @@ namespace WinPlus
         private readonly SolidColorBrush _pressed = new(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
         private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(60) };
         private readonly double _scale;
-        private LiquidGlass? _glass;
-        private Vector _glassAt;
         private bool _closed;
 
         /// <summary>Put away by itself (the arrow, a click elsewhere).</summary>
@@ -69,12 +67,12 @@ namespace WinPlus
             });
             _scale = src.CompositionTarget.TransformToDevice.M11;
 
-            var back = Widgets.BackColor();
+            var back = UiLook.BackColor();
             _card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
             _card.Background = back is { } b
                 ? new SolidColorBrush(Color.FromArgb(0xF0, b.Color.R, b.Color.G, b.Color.B))
                 : new SolidColorBrush(Color.FromArgb(0xE8, 0x1E, 0x1F, 0x22));
-            SetInk(back is { } l && Widgets.Lightness(l.Color) > 0.6);
+            SetInk(back is { } l && UiLook.Lightness(l.Color) > 0.6);
 
             // Exactly as wide as the power button (its edge included), the arrow exactly where the button is.
             double w = Math.Max(10, buttonWidth - 2);
@@ -107,8 +105,6 @@ namespace WinPlus
             Left = left / _scale - at.X;
             Top = bottom / _scale - (at.Y + _card.ActualHeight);
             UpdateLayout();
-            _glassAt = VisualTreeHelper.GetOffset(_card);
-            StartGlass();
             _watch.Start();
             var d = TimeSpan.FromMilliseconds(OpenMs);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -143,20 +139,6 @@ namespace WinPlus
             _pressed.Color = lightBehind ? Color.FromArgb(0x2E, 0, 0, 0) : Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF);
         }
 
-        private void StartGlass()
-        {
-            if (_closed || !GlassSettings.Widgets.On) return;
-            try
-            {
-                var glass = new LiquidGlass(this, _host, _card, new Thickness(_glassAt.X, _glassAt.Y, 0, 0), 10, GlassSettings.Widgets, tint: Widgets.BackColor());
-                if (!glass.Available) return;
-                _glass = glass;
-                glass.LightBehindChanged += light => SetInk(light);
-                glass.Start();
-            }
-            catch (Exception ex) { CrashLog.Write("power tray glass", ex); }
-        }
-
         /// <summary>A click anywhere but on it: it goes (the Start menu stays). Esc is the Start menu's (it has the keyboard).</summary>
         private void Watch()
         {
@@ -173,8 +155,6 @@ namespace WinPlus
             IsHitTestVisible = false;
             void Gone()
             {
-                _glass?.Dispose();
-                _glass = null;
                 try { Close(); } catch { }
             }
             if (!IsVisible) { Gone(); return; }   // the Start menu went: nothing to see

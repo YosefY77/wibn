@@ -17,12 +17,6 @@ namespace WinPlus
         private Forms.NotifyIcon? _tray;
         private MainWindow? _window;
         private HwndSource? _messageWindow;
-        private int _taskbarCreatedMsg;
-        private readonly System.Collections.Generic.List<DateTime> _taskbarRestarts = new();
-        private bool _safeMode;
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern int RegisterWindowMessage(string lpString);
 
         [DllImport("kernel32.dll")]
         private static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
@@ -37,15 +31,6 @@ namespace WinPlus
             if (e.Args.Length == 0) SettingsTransfer.ApplyPending();
             Lang.Init(this);  // Arabic or English, before any window
             if (probe) BootProbe.Mark("settings brought in + language");
-
-            // Helper mode: WinPlus.exe --inject <pid> <dll> <endpoint>
-            // Loading into another process runs in a throwaway child process,
-            // so if Windows' loader crashes, the app itself keeps running.
-            if (e.Args.Length == 4 && e.Args[0] == "--inject")
-            {
-                Shutdown(TaskbarInjector.RunInjectHelper(e.Args));
-                return;
-            }
 
             // The Start menu's key helper (as admin, from its scheduled task), or setting it up / removing it:
             // WinPlus.exe --start-key [install|uninstall]
@@ -70,23 +55,9 @@ namespace WinPlus
                 return;
             }
 
-            // Copies the screen behind the taskbar's glass without Wibn's windows (they stay in screen shares).
-            if (e.Args.Length == 3 && e.Args[0] == "--glass-copy")
-            {
-                Shutdown(GlassCopy.RunHelper(e.Args));
-                return;
-            }
-
-            // Every right-click menu in Wibn (widgets, taskbars, info bar…) opens as the desktop's glass menu.
+            // Every right-click menu in Wibn opens as the desktop's menu (plain, dark).
             GlassMenu.Install();
             if (probe) BootProbe.Mark("glass menu installed");
-
-            // Guard of Wibn's taskbar: brings Windows' taskbar back if Wibn dies or freezes.
-            if (e.Args.Length == 2 && e.Args[0] == "--taskbar-guard")
-            {
-                Shutdown(CustomTaskbar.RunGuard(e.Args));
-                return;
-            }
 
             // Elevated helper: turn an all-users startup program on/off, then exit.
             if (e.Args.Length == 4 && e.Args[0] == "--startup-approve")
@@ -151,7 +122,10 @@ namespace WinPlus
                 ex.Handled = true;
             };
             AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
+            {
                 CrashLog.Write(ex.IsTerminating ? "Domain, Wibn closes" : "Domain", ex.ExceptionObject as Exception);
+                if (ex.IsTerminating) TaskbarHost.EmergencyStop();   // Windows' taskbar isn't left hidden
+            };
             TaskScheduler.UnobservedTaskException += (_, ex) =>
             {
                 CrashLog.Write("Task", ex.Exception);
@@ -178,8 +152,7 @@ namespace WinPlus
             CrashLog.Note($"started ({(e.Args.Contains("--tray") ? "with Windows" : "by hand")})");
             CrashLog.CheckLastRun();   // closed by a crash last time? Windows' report of it goes into crash.log
             BootProbe.Mark("last run's crash check");
-            SessionEnding += (_, _) => CrashLog.CleanExit();   // Windows shutting down / signing out: not a crash
-            SettingsStore.AppActive = Features.IsOn("taskbar");
+            SessionEnding += (_, _) => { IsSessionEnding = true; CrashLog.CleanExit(); };   // Windows shutting down / signing out: not a crash
             SettingsStore.EnsureStartup();
             BootProbe.Mark("startup entry checked");
 
@@ -189,8 +162,10 @@ namespace WinPlus
             BootProbe.Mark("main window made");
 
             var menu = new Forms.ContextMenuStrip { RightToLeft = Lang.English ? Forms.RightToLeft.No : Forms.RightToLeft.Yes };
-            menu.Items.Add(Lang.T("فتح الإعدادات"), null, (_, _) => ShowWindow());
-            menu.Items.Add(Lang.T("خروج"), null, (_, _) => ExitApp());
+            var open = menu.Items.Add(Lang.T("فتح Wibn"), null, (_, _) => ShowWindow());
+            open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add(Lang.T("إغلاق Wibn"), null, (_, _) => ExitApp());
 
             _tray = new Forms.NotifyIcon
             {
@@ -199,39 +174,24 @@ namespace WinPlus
                 Visible = true,
                 ContextMenuStrip = menu,
             };
-            _tray.DoubleClick += (_, _) => ShowWindow();
+            // One click opens it (people new to computers rarely double-click a tray icon).
+            _tray.MouseClick += (_, me) => { if (me.Button == Forms.MouseButtons.Left) ShowWindow(); };
             BootProbe.Mark("tray icon");
 
             CreateMessageWindow();
             BootProbe.Mark("message window + shortcuts");
             WindowDrag.Start();   // knows when a window is being dragged (Wibn does less meanwhile)
             BootProbe.Mark("window drag watch");
-            TaskbarPlacement.ApplyAutoHideMode();
-            BootProbe.Mark("auto-hide mode");
+            OldFeaturesCleanup.RunOnce();   // once: Windows' taskbar back as it is without Wibn's taskbar and its add-on
             ApplyFeatures(starting: true);  // only what the user chose runs
             _ = Task.Run(ConvertHistory.Cleanup);  // drop originals older than 30 days
             _ = Task.Run(FileUndo.FinishAll);      // undo steps left from last time can't be undone now
-
-            // The Start menu process can start later or restart on its own;
-            // check now and then whether it needs the DLL (only when the
-            // custom color is on).
-            var startMenuTimer = new System.Windows.Threading.DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(15),
-            };
-            startMenuTimer.Tick += (_, _) =>
-            {
-                if (!_safeMode && Features.IsOn("taskbar")) _ = TaskbarInjector.EnsureStartMenuAsync();
-            };
-            startMenuTimer.Start();
 
             if (!e.Args.Contains("--tray"))
             {
                 ShowWindow();
                 BootProbe.Mark("main window shown");
             }
-
-            if (Features.IsOn("taskbar")) _ = ConnectAsync();
 
             // Extras of the chosen features (FFmpeg, yt-dlp) download in the background.
             // The file-transfer feature is gone (2.9): drop the sendme it downloaded.
@@ -264,20 +224,8 @@ namespace WinPlus
         /// <summary>Starts / stops the background parts to match the chosen features.</summary>
         public void ApplyFeatures(bool starting = false)
         {
-            bool taskbar = Features.IsOn("taskbar");
-            if (!starting)
-            {
-                SettingsStore.AppActive = taskbar;
-                TaskbarInjector.SignalRefresh();
-                if (taskbar) _ = ConnectAsync();
-            }
-            TaskbarPlacement.ApplyAutoHideMode();
-            if (starting) BootProbe.Mark("  auto-hide mode");
-            CustomTaskbar.Apply();   // Wibn's own taskbar, if chosen
-            if (starting) BootProbe.Mark("  Wibn's taskbar");
-            InfoBar.Apply();         // the extra info bar, if chosen
-            if (starting) BootProbe.Mark("  info bar");
             StartMenu.Apply();       // Wibn's Start menu, if chosen
+            TaskbarHost.Apply();     // Wibn's taskbar, if chosen (or Windows' put back if Wibn closed with it on)
             if (starting) BootProbe.Mark("  Start menu");
             MemoryTrim.StartIdle();
             if (Features.IsOn("discord")) DiscordTrim.Apply();   // Discord's memory it doesn't use, while it's not in front  // memory nothing uses goes back to Windows now and then
@@ -287,8 +235,6 @@ namespace WinPlus
             if (starting) BootProbe.Mark("  video downloader + screen capture");
             Wallpapers.Refresh();     // its shortcut, and a video wallpaper back on the desktop
             if (starting) BootProbe.Mark("  wallpapers");
-            // Glass taskbar (TaskbarStyle 1) is drawn by the DLL inside the taskbar now.
-            if (SettingsStore.TaskbarStyle > 1) SettingsStore.TaskbarStyle = 0;   // the old "see-through" look is gone
 
             if (Features.IsOn("lock") && FileLockShell.Enabled) FileLockShell.Register();  // keeps it pointing at this exe
             else FileLockShell.Unregister();
@@ -306,15 +252,11 @@ namespace WinPlus
             }
             if (starting) BootProbe.Mark("  downloads organizer");
 
-            if (Features.IsOn("widgets")) Widgets.Start(); else Widgets.Stop();
-            if (starting) BootProbe.Mark("  widgets");
-            Appointments.StartReminders();   // the calendar's notifications (once)
             if (starting) GameBoost.RecoverAtStart(); else GameBoost.Refresh();   // game booster: watches for games
             if (starting) BootProbe.Mark("  reminders + game booster");
 
             DragSpaceHook.Refresh();  // Space / R / C while dragging a file → convert / resize / compress
-            MinimizeAnim.Refresh();   // Wibn's own minimize animation (genie…)
-            if (starting) BootProbe.Mark("  drag keys + minimize animation");
+            if (starting) BootProbe.Mark("  drag keys");
             WindowPin.Refresh();      // the pin button beside the windows' own buttons, if on
             FolderViews.Refresh();    // one view for every folder, if on
             if (starting) BootProbe.Mark("  window pin + folder views");
@@ -322,6 +264,12 @@ namespace WinPlus
 
         /// <summary>The installer of a new version was started: get out of its way.</summary>
         public void ExitForUpdate() => ExitApp();
+
+        /// <summary>The user asked to close Wibn (the X's question, the side menu's "Close Wibn").</summary>
+        public void ExitFromUser() => ExitApp();
+
+        /// <summary>Windows is shutting down or signing out (the main window then closes without asking anything).</summary>
+        public static bool IsSessionEnding { get; private set; }
 
         private bool _forcedInstalling;
 
@@ -347,17 +295,6 @@ namespace WinPlus
                 CrashLog.Write("forced update", ex);
                 _forcedInstalling = false;
             }
-        }
-
-        /// <summary>Loads the DLL into explorer (or refreshes it if already there).</summary>
-        public async Task ConnectAsync()
-        {
-            _window?.SetStatus(Lang.T("جاري الاتصال بالتاسك بار…"));
-            SettingsStore.RetireRemovedTaskbarOptions();
-            string status = await TaskbarInjector.EnsureLoadedAsync();
-            BootProbe.Mark("taskbar DLL connected: " + status);
-            _window?.SetStatus(status);
-            _window?.ShowRestartButton(TaskbarInjector.NeedsExplorerRestart);
         }
 
         /// <summary>A notification from the tray icon (any thread).</summary>
@@ -391,65 +328,26 @@ namespace WinPlus
             return System.Drawing.SystemIcons.Application;
         }
 
-        // An invisible top-level window that receives "TaskbarCreated", which
-        // Windows broadcasts after explorer restarts. Then we load the DLL again.
+        // An invisible window the shortcuts are registered on.
         private void CreateMessageWindow()
         {
-            _taskbarCreatedMsg = RegisterWindowMessage("TaskbarCreated");
             var p = new HwndSourceParameters("WinPlusMessageWindow") { WindowStyle = 0 };
             _messageWindow = new HwndSource(p);
-            _messageWindow.AddHook((IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled) =>
-            {
-                if (msg == _taskbarCreatedMsg && (DateTime.Now - TrayHost.LastBroadcast).TotalSeconds < 5)
-                {
-                    return IntPtr.Zero;   // Wibn's taskbar asked apps for their icons; explorer didn't restart
-                }
-                if (msg == _taskbarCreatedMsg)
-                {
-                    // Crash-loop guard: if the taskbar keeps restarting, stop
-                    // loading the DLL and tell the user instead.
-                    var now = DateTime.Now;
-                    _taskbarRestarts.RemoveAll(t => (now - t).TotalSeconds > 120);
-                    _taskbarRestarts.Add(now);
-                    if (_taskbarRestarts.Count >= 3)
-                    {
-                        _safeMode = true;
-                        _window?.SetStatus(Lang.T("التاسك بار أعاد التشغيل أكثر من مرة، فوقفت الميزة احتياطًا. أرسل ملف السجل."));
-                        return IntPtr.Zero;
-                    }
-                    if (_safeMode || !Features.IsOn("taskbar")) return IntPtr.Zero;
 
-                    Dispatcher.InvokeAsync(async () =>
-                    {
-                        await Task.Delay(3000);
-                        await ConnectAsync();
-                    });
-                }
-                return IntPtr.Zero;
-            });
-
-            // Custom keyboard shortcuts are registered on the same window.
+            // Custom keyboard shortcuts.
             HotkeyManager.ShowAppRequested += ShowWindow;
             if (Features.IsOn("hotkeys")) HotkeyManager.Init(_messageWindow);
             VideoDownloader.Init(_messageWindow);  // its shortcut (Ctrl+H), see ApplyFeatures
             ScreenCapture.Init(_messageWindow);    // the screen capture shortcuts
             Wallpapers.Init(_messageWindow);       // the wallpapers' shortcut
             DateConvert.Init(_messageWindow);      // a date's shortcut: Hijri <-> Gregorian (Ctrl+Alt+H)
-            DesktopCorner.Init(_messageWindow);    // the desktop panel's shortcut (Ctrl+Alt+D)
         }
 
-        /// <summary>Opens Wibn on a page (by its side-menu key, e.g. "glass").</summary>
+        /// <summary>Opens Wibn on a page (by its side-menu key, e.g. "video").</summary>
         internal void ShowPage(string key)
         {
             ShowWindow();
             _window?.OpenPage(key);
-        }
-
-        /// <summary>Opens Wibn on the Taskbar page (from the taskbar's right-click menu).</summary>
-        internal void ShowTaskbarSettings()
-        {
-            ShowWindow();
-            _window?.OpenTaskbarPage();
         }
 
         private void ShowWindow()
@@ -476,21 +374,14 @@ namespace WinPlus
         private void ExitApp()
         {
             CrashLog.CleanExit();
-            // The DLL stays inside explorer but switches itself off.
-            SettingsStore.AppActive = false;
-            TaskbarInjector.SignalRefresh();
-            InfoBar.Stop();         // the windows get its room back
-            CustomTaskbar.Stop();   // Windows' taskbar back
             StartMenu.Stop();       // the Windows key opens Windows' Start again
-            TaskbarPlacement.RestoreTaskbar();
+            TaskbarHost.Stop();     // Windows' taskbar back
             Relocker.LockAllNow();
             DragSpaceHook.Stop();
             FileUndo.FinishAll();
             ScreenCapture.StopAll();
             Wallpapers.Shutdown();  // the video leaves the desktop (Windows keeps a frame of it)
-            GlassCopy.Shutdown();   // the glass's screen-copy helper goes too
             GameBoost.Shutdown();   // services and apps back as they were
-            MinimizeAnim.Stop();    // Windows' own minimize animation back
             WindowPin.Stop();       // the pin button goes (pinned windows stay pinned)
             DateConvert.Stop();
 

@@ -307,7 +307,6 @@ namespace WinPlus
             private readonly List<(Border Row, Option Option, TextBlock Sub)> _rows = new();
             private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(60) };
             private readonly long _openedAt = Environment.TickCount64;
-            private LiquidGlass? _glass;
             private double _scale = 1;
             private bool _closed, _done;
 
@@ -322,7 +321,7 @@ namespace WinPlus
                 Topmost = true;
                 SizeToContent = SizeToContent.WidthAndHeight;
                 FlowDirection = Lang.Flow;
-                FontFamily = Widgets.Font();
+                FontFamily = UiLook.Font();
                 TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
                 var stack = new StackPanel();
@@ -368,12 +367,12 @@ namespace WinPlus
                 });
                 _scale = src.CompositionTarget.TransformToDevice.M11;
 
-                var back = Widgets.BackColor();
+                var back = UiLook.BackColor();
                 _card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
                 _card.Background = back is { } b
                     ? new SolidColorBrush(Color.FromArgb(0xF0, b.Color.R, b.Color.G, b.Color.B))
                     : new SolidColorBrush(Color.FromArgb(0xE8, 0x1E, 0x1F, 0x22));
-                SetInk(back is { } lb && Widgets.Lightness(lb.Color) > 0.6);
+                SetInk(back is { } lb && UiLook.Lightness(lb.Color) > 0.6);
                 _watch.Tick += (_, _) => Watch();
             }
 
@@ -400,22 +399,7 @@ namespace WinPlus
                 Left = px / _scale;
                 Top = py / _scale;
                 UpdateLayout();
-                StartGlass();
                 _watch.Start();
-            }
-
-            private void StartGlass()
-            {
-                if (_closed || !GlassSettings.Widgets.On) return;
-                try
-                {
-                    var glass = new LiquidGlass(this, _host, _card, new Thickness(0), 12, GlassSettings.Widgets, tint: Widgets.BackColor(), live: true);
-                    if (!glass.Available) return;
-                    _glass = glass;
-                    glass.LightBehindChanged += light => SetInk(light);
-                    glass.Start();
-                }
-                catch (Exception ex) { CrashLog.Write("date convert glass", ex); }
             }
 
             /// <summary>Esc, a click outside it, or half a minute untouched closes it.</summary>
@@ -444,8 +428,6 @@ namespace WinPlus
                 if (_closed) return;
                 _closed = true;
                 _watch.Stop();
-                _glass?.Dispose();
-                _glass = null;
                 try { Close(); } catch { }
             }
         }

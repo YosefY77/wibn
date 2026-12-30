@@ -422,7 +422,6 @@ namespace WinPlus
                 GdiFlush();   // out of GDI's queue now, not whenever it fills up
             }
             _onScreen = this;
-            LiquidGlass.VideoFrameShown();   // the widgets' glass shows the video moving behind them too
         }
 
         // ---- The frame on screen, for the widgets' glass ----------------------------------------------

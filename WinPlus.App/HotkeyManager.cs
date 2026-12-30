@@ -42,8 +42,6 @@ namespace WinPlus
             ("prev_track", Lang.T("المقطع السابق")),
             ("monitor_off", Lang.T("إطفاء الشاشة")),
             ("lock", Lang.T("قفل الجهاز")),
-            ("toggle_scroll", Lang.T("تشغيل / إيقاف سكرول التاسك بار")),
-            ("toggle_color", Lang.T("تشغيل / إيقاف لون التاسك بار")),
             ("show_winplus", Lang.T("فتح Wibn")),
         };
 
@@ -153,14 +151,6 @@ namespace WinPlus
                         PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2);
                         break;
                     case "lock": LockWorkStation(); break;
-                    case "toggle_scroll":
-                        SettingsStore.Enabled = !SettingsStore.Enabled;
-                        TaskbarInjector.SignalRefresh();
-                        break;
-                    case "toggle_color":
-                        SettingsStore.ColorEnabled = !SettingsStore.ColorEnabled;
-                        TaskbarInjector.SignalRefresh();
-                        break;
                     case "show_winplus": ShowAppRequested?.Invoke(); break;
                 }
             }

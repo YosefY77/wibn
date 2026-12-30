@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -8,11 +8,10 @@ using System.Threading;
 namespace WinPlus
 {
     /// <summary>
-    /// "Lighter Discord": Discord and Dorion keep about a gigabyte of memory, most of it pages they touched once and
-    /// don't need now. While one isn't in front (a minute after you left it), every couple of minutes Wibn tells
+    /// "Lighter Discord": Discord keeps about a gigabyte of memory, most of it pages they touched once and
+    /// don't need now. While it isn't in front (a minute after you left it), every couple of minutes Wibn tells
     /// Windows to take back what it isn't using (EmptyWorkingSet on it and all its helper processes); what it needs
     /// comes back by itself as it's used. Never while it's in front, so it never stutters under your hands.
-    /// Measured on Dorion: 1,162 MB → 119 MB at once, about 500 MB a minute later.
     /// </summary>
     internal static class DiscordTrim
     {
@@ -50,18 +49,16 @@ namespace WinPlus
             catch (Exception ex) { CrashLog.Write("discord trim", ex); }
         }
 
-        /// <summary>The main process of each Discord (Discord, PTB, Canary) and of Wibn's Dorion.</summary>
+        /// <summary>The main process of each Discord (Discord, PTB, Canary) .</summary>
         private static List<int> Roots()
         {
             var list = new List<int>();
-            string dorionDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinPlus", "Dorion");
-            foreach (var name in new[] { "Discord", "DiscordPTB", "DiscordCanary", "Dorion" })
+            foreach (var name in new[] { "Discord", "DiscordPTB", "DiscordCanary" })
                 foreach (var p in Process.GetProcessesByName(name))
                 {
                     try
                     {
                         // Discord's helpers have the same name: only the one whose parent isn't a Discord too.
-                        if (name == "Dorion" && !(p.MainModule?.FileName ?? "").StartsWith(dorionDir, StringComparison.OrdinalIgnoreCase)) continue;
                         list.Add(p.Id);
                     }
                     catch { }

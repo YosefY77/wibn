@@ -174,22 +174,50 @@ function buildMap() {
     setTimeout(step, 100);
 }
 
+function giveUpImg(img: HTMLImageElement) {
+    // no Apple image: keep Discord's render and remember the src we gave up on,
+    // otherwise the next scan retries -> 404 -> restore -> retry ... (endless flicker)
+    img.onerror = null;
+    img.onload = null;
+    img.dataset.appleState = "fail";
+    const orig = img.dataset.appleOrig;
+    if (orig && img.src !== orig) img.src = orig;
+    img.dataset.appleFailSrc = img.src;
+}
+
 function applyImg(img: HTMLImageElement, surrogate: string) {
-    const stripFe0f = img.dataset.appleStrip === "1";
-    img.dataset.appleState = "ok";
-    img.onerror = () => {
-        if (!stripFe0f) {
-            img.dataset.appleStrip = "1";
-            applyImg(img, surrogate);
-            return;
-        }
-        img.dataset.appleState = "fail";
-        img.onerror = null;
-        const orig = img.dataset.appleOrig;
-        if (orig) img.src = orig;
-    };
     const canonical = canonicalize(surrogate);
-    img.src = APPLE_CDN + toFilename(canonical, stripFe0f);
+    const full = toFilename(canonical, false);
+    const stripped = toFilename(canonical, true);
+    // pick the file we already know works - a 404 round-trip on every freshly
+    // mounted element (reactions re-mount on every count change) shows as a blank flash
+    let candidates = full === stripped ? [full] : [full, stripped];
+    if (img.dataset.appleStrip === "1") candidates = [stripped];
+    const known = candidates.find(f => verifiedOk.has(f));
+    if (known) candidates = [known];
+    else candidates = candidates.filter(f => !verifiedBad.has(f));
+    if (!candidates.length) {
+        giveUpImg(img);
+        return;
+    }
+
+    const filename = candidates[0];
+    img.dataset.appleState = "ok";
+    img.dataset.appleStrip = filename === stripped && filename !== full ? "1" : "0";
+    img.onload = () => {
+        verifiedOk.add(filename);
+        img.onload = null;
+    };
+    img.onerror = () => {
+        verifiedBad.add(filename);
+        if (candidates.length > 1) applyImg(img, surrogate);
+        else giveUpImg(img);
+    };
+    // load + paint in the same frame when the file is cached (no blank frame)
+    if (img.loading !== "eager") img.loading = "eager";
+    if (img.decoding !== "sync") img.decoding = "sync";
+    const url = APPLE_CDN + filename;
+    if (img.src !== url) img.src = url;
 }
 
 function surrogateFromAltAndName(img: HTMLImageElement): string | null {
@@ -578,6 +606,7 @@ export default definePlugin({
         }
         document.querySelectorAll<HTMLImageElement>("img[data-apple-state]").forEach(img => {
             img.onerror = null;
+            img.onload = null;
             const orig = img.dataset.appleOrig;
             if (orig?.startsWith("http")) img.src = orig;
             delete img.dataset.appleState;

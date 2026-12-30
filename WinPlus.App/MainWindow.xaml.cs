@@ -23,20 +23,10 @@ namespace WinPlus
 
             StartupBox.IsChecked = SettingsStore.StartWithWindows;
             WindowPinBox.IsChecked = WindowPin.Enabled;
+            CloseButtonBox.SelectedIndex = SettingsStore.CloseButton;
             UpdateDateKey();
             LanguageBox.SelectedIndex = Lang.English ? 1 : 0;
             _languageReady = true;
-            ColorBox.IsChecked = SettingsStore.ColorEnabled;
-            SetupColorPicker();
-            ShowYearBox.IsChecked = SettingsStore.ShowYear;
-            MagnifyBox.IsChecked = SettingsStore.Magnify;
-            IndicatorBox.IsChecked = SettingsStore.IndicatorColor;
-            TaskbarGlassBox.IsChecked = SettingsStore.TaskbarStyle == 1;
-            TaskbarGlassSlider.Value = Math.Clamp(SettingsStore.TaskbarOpacity, 0, 90);
-            TaskbarGlassText.Text = $"{(int)TaskbarGlassSlider.Value}%";
-            AutoHideBox.IsChecked = TaskbarPlacement.AutoHideEnabled;
-            CustomTaskbarHost.Content = new CustomTaskbarPage();
-            InfoBarHost.Content = new InfoBarPage();
 
             VersionText.Text = "Wibn " + UpdateChecker.CurrentText;
             if (!Suggestions.Ready) SuggestionSection.Visibility = SuggestionRow.Visibility = Visibility.Collapsed;
@@ -45,9 +35,8 @@ namespace WinPlus
             SetupSearch();
 
             _loading = false;
+            ShowPage("home");
         }
-
-        public void SetStatus(string text) => StatusText.Text = text;
 
         /// <summary>Shows a page, selecting its side-menu item (found by its key).</summary>
         public void OpenPage(string key)
@@ -65,12 +54,6 @@ namespace WinPlus
             ShowPage(key);
         }
 
-        /// <summary>Shows the Taskbar page (Wibn's taskbar → its settings).</summary>
-        public void OpenTaskbarPage()
-        {
-            NavScroll.IsChecked = true;
-            ShowPage("taskbar");
-        }
 
         // ---- Features (Settings → المزايا) ----------------------------------------
 
@@ -254,9 +237,9 @@ namespace WinPlus
         private UninstallPage? _uninstallPage;
         private DiscordPage? _discordPage;
         private StartMenuPage? _startMenuPage;
+        private TaskbarPage? _taskbarPage;
         private CapturePage? _capturePage;
         private VolumePage? _volumePage;
-        private WidgetsPage? _widgetsPage;
         private SpecsPage? _specsPage;
         private GameModePage? _gamePage;
         private AnimationsPage? _animPage;
@@ -264,7 +247,7 @@ namespace WinPlus
 
         private FrameworkElement[] AllPages => new FrameworkElement[]
         {
-            PageTaskbar, PageDesktop, PageBig, PageFind, PageTemp, PageDup, PageBin, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageDownloads, PageConvert, PageResize, PageCompress, PageArchive, PageAudioVideo, PageVideoEdit, PageVideo, PageCapture, PageVolume, PageSpecs, PageGame, PageWidgets, PageGlass, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
+            PageHome, PageDesktop, PageBig, PageFind, PageTemp, PageDup, PageBin, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageTaskbar, PageDownloads, PageConvert, PageResize, PageCompress, PageArchive, PageAudioVideo, PageVideoEdit, PageVideo, PageCapture, PageVolume, PageSpecs, PageGame, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
         };
 
         private void OnNavChanged(object sender, RoutedEventArgs e)
@@ -290,6 +273,7 @@ namespace WinPlus
                 "startup" => Build(PageStartup, () => StartupHost.Content = _startupPage ??= new StartupPage()),
                 "uninstall" => Build(PageUninstall, () => UninstallHost.Content = _uninstallPage ??= new UninstallPage()),
                 "startmenu" => Build(PageStartMenu, () => StartMenuHost.Content = _startMenuPage ??= new StartMenuPage()),
+                "wibnbar" => Build(PageTaskbar, () => TaskbarHostPage.Content = _taskbarPage ??= new TaskbarPage()),
                 "downloads" => Build(PageDownloads, () => DownloadsHost.Content = _downloadsPage ??= new DownloadsPage()),
                 "convert" => Build(PageConvert, () => ConvertHost.Content = _convertPage ??= new ConvertPage()),
                 "resize" => Build(PageResize, () => ResizeHost.Content = _resizePage ??= new ToolPage(MediaTools.Mode.Resize)),
@@ -300,15 +284,13 @@ namespace WinPlus
                 "video" => Build(PageVideo, () => VideoHost.Content = _videoPage ??= new VideoPage()),
                 "capture" => Build(PageCapture, () => CaptureHost.Content = _capturePage ??= new CapturePage()),
                 "volume" => Build(PageVolume, () => VolumeHost.Content = _volumePage ??= new VolumePage()),
-                "widgets" => Build(PageWidgets, () => WidgetsHost.Content = _widgetsPage ??= new WidgetsPage()),
                 "specs" => Build(PageSpecs, () => SpecsHost.Content = _specsPage ??= new SpecsPage()),
                 "game" => Build(PageGame, () => GameHost.Content = _gamePage ??= new GameModePage()),
-                "glass" => Build(PageGlass, () => GlassHost.Content ??= GlassSettings.Page()),
                 "anim" => Build(PageAnim, () => AnimHost.Content ??= _animPage ??= new AnimationsPage()),
                 "wallpapers" => Build(PageWallpapers, () => WallpapersHost.Content ??= _wallpapersPage ??= new WallpapersPage()),
                 "discord" => Build(PageDiscord, () => DiscordHost.Content = _discordPage ??= new DiscordPage()),
                 "general" => PageGeneral,
-                _ => PageTaskbar,
+                _ => Build(PageHome, () => HomeHost.Content = new HomePage(PageName, PageGlyph, OpenPage)),   // built again each time: features may have changed
             };
             foreach (var p in AllPages)
             {
@@ -322,67 +304,28 @@ namespace WinPlus
             return page;
         }
 
-        // ---- Taskbar look ---------------------------------------------------------
-
-        /// <summary>Glass taskbar: Windows' own blur under our color, see-through. Its own
-        /// switch: the Liquid Glass page's main switch doesn't touch it.</summary>
-        private void OnTaskbarGlassChanged(object sender, RoutedEventArgs e)
-        {
-            if (_loading) return;
-            SettingsStore.TaskbarStyle = TaskbarGlassBox.IsChecked == true ? 1 : 0;
-            TaskbarInjector.SignalRefresh();
-        }
-
-        private readonly System.Windows.Threading.DispatcherTimer _glassTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
-
-        private void OnTaskbarGlassSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (TaskbarGlassText == null) return;
-            TaskbarGlassText.Text = $"{(int)TaskbarGlassSlider.Value}%";
-            if (_loading) return;
-            SettingsStore.TaskbarOpacity = (int)TaskbarGlassSlider.Value;
-            if (TaskbarGlassBox.IsChecked != true) { TaskbarGlassBox.IsChecked = true; return; }  // moving it turns it on
-            // The taskbar follows live, not on every single step.
-            _glassTimer.Stop();
-            _glassTimer.Tick -= OnGlassTimer;
-            _glassTimer.Tick += OnGlassTimer;
-            _glassTimer.Start();
-        }
-
-        private void OnGlassTimer(object? sender, EventArgs e)
-        {
-            _glassTimer.Stop();
-            TaskbarInjector.SignalRefresh();
-        }
-
-        private void OnLookChanged(object sender, RoutedEventArgs e)
-        {
-            if (_loading || MagnifyBox == null) return;
-            SettingsStore.Magnify = MagnifyBox.IsChecked == true;
-            SettingsStore.IndicatorColor = IndicatorBox.IsChecked == true;
-            SettingsStore.Enabled = SettingsStore.Magnify;  // magnify runs inside the taskbar-list engine
-            TaskbarInjector.SignalRefresh();
-        }
-
-        private void OnShowYearChanged(object sender, RoutedEventArgs e)
-        {
-            if (_loading) return;
-            SettingsStore.ShowYear = ShowYearBox.IsChecked == true;
-        }
-
-        // ---- Auto-hide ----------------------------------------------
-
-        private void OnAutoHideChanged(object sender, RoutedEventArgs e)
-        {
-            if (_loading) return;
-            TaskbarPlacement.AutoHideEnabled = AutoHideBox.IsChecked == true;
-        }
-
         protected override void OnClosing(CancelEventArgs e)
         {
             if (!_closeForReal)
             {
                 e.Cancel = true;
+                // The X: ask (by default) whether to close Wibn or keep it running beside the clock.
+                // Not while Windows is shutting down / signing out: then nothing must wait on a question.
+                if (!App.IsSessionEnding)
+                {
+                    int pick = SettingsStore.CloseButton;
+                    if (pick == 0)
+                    {
+                        var answer = CloseDialog.Ask(this);
+                        if (answer == CloseDialog.Choice.Cancel) return;
+                        pick = answer == CloseDialog.Choice.Exit ? 2 : 1;
+                    }
+                    if (pick == 2)
+                    {
+                        Dispatcher.BeginInvoke(new Action(() => ((App)Application.Current).ExitFromUser()));
+                        return;
+                    }
+                }
                 Hide();
                 // Free the scan results; the page is rebuilt next time.
                 // Free the heavy pages; they are rebuilt next time.
@@ -417,52 +360,11 @@ namespace WinPlus
                 DupHost.Content = null;
                 BinHost.Content = null;
                 HotkeysHost.Content = null;
-                NavScroll.IsChecked = true;
+                NavHome.IsChecked = true;   // next time it opens on the home tiles
+                ShowPage("home");
                 Hidden?.Invoke(this, EventArgs.Empty);
             }
             base.OnClosing(e);
-        }
-
-        // ---- Taskbar color -------------------------------------------------
-
-        // The taskbar follows the picker live; the timer keeps it from being
-        // updated on every single mouse move.
-        private readonly System.Windows.Threading.DispatcherTimer _colorTimer =
-            new() { Interval = TimeSpan.FromMilliseconds(60) };
-        private uint _pendingColor;
-
-        private void SetupColorPicker()
-        {
-            Picker.Color = SettingsStore.Color;
-            Picker.ColorChanged += argb =>
-            {
-                _pendingColor = argb;
-                _colorTimer.Stop();
-                _colorTimer.Start();
-            };
-            _colorTimer.Tick += (_, _) =>
-            {
-                _colorTimer.Stop();
-                SettingsStore.Color = _pendingColor;
-                if (ColorBox.IsChecked != true)
-                {
-                    ColorBox.IsChecked = true;  // picking a color turns the feature on
-                }
-                else
-                {
-                    TaskbarInjector.SignalRefresh();
-                }
-                if (Widgets.Back == Widgets.BackMode.Taskbar) Widgets.RefreshGlass();   // widgets in the taskbar's color follow it
-            };
-        }
-
-        private void OnColorToggled(object sender, RoutedEventArgs e)
-        {
-            if (_loading) return;
-            SettingsStore.ColorEnabled = ColorBox.IsChecked == true;
-            TaskbarInjector.SignalRefresh();
-            if (Widgets.Back == Widgets.BackMode.Taskbar) Widgets.RefreshGlass();
-            _ = TaskbarInjector.EnsureStartMenuAsync();
         }
 
         private bool _languageReady;
@@ -571,6 +473,12 @@ namespace WinPlus
             ((App)Application.Current).RestartApp();   // applied at the start, before anything reads a setting
         }
 
+        private void OnCloseButtonChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || CloseButtonBox.SelectedIndex < 0) return;
+            SettingsStore.CloseButton = CloseButtonBox.SelectedIndex;
+        }
+
         private void OnWindowPinChanged(object sender, RoutedEventArgs e)
         {
             if (_loading) return;
@@ -655,47 +563,6 @@ namespace WinPlus
         {
             if (_loading) return;
             SettingsStore.StartWithWindows = StartupBox.IsChecked == true;
-        }
-
-        private async void OnReconnect(object sender, RoutedEventArgs e)
-        {
-            if (Application.Current is App app)
-            {
-                await app.ConnectAsync();
-            }
-        }
-
-        public void ShowRestartButton(bool show)
-        {
-            RestartButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (show) NavGeneral.IsChecked = true;  // the button lives on that page
-        }
-
-        private async void OnRestartExplorer(object sender, RoutedEventArgs e)
-        {
-            RestartButton.IsEnabled = false;
-            SetStatus(Lang.T("جاري إعادة تشغيل التاسك بار…"));
-            await TaskbarInjector.RestartExplorerAsync();
-            RestartButton.IsEnabled = true;
-            if (Application.Current is App app)
-            {
-                await app.ConnectAsync();
-            }
-        }
-
-        private void OnOpenLog(object sender, RoutedEventArgs e)
-        {
-            string path = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "WinPlus", "taskbar.log");
-            if (File.Exists(path))
-            {
-                ShellLauncher.Open(path);
-            }
-            else
-            {
-                SetStatus(Lang.T("ما فيه سجل للحين — الـDLL ما اشتغل داخل التاسك بار."));
-            }
         }
     }
 }

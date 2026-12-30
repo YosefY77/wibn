@@ -1,2 +1,10 @@
-# What's new, one line per change (English). Lines starting with # are skipped.
-- Fixed: turning off Wibn's taskbar brings Windows' taskbar back with its own alignment (centered if it was), and changing the alignment in Windows' settings (center/left) works right away
+﻿# What's new, one line per change (English). Lines starting with # are skipped.
+- Fixed: Apple emojis in Discord no longer briefly disappear and come back (flicker) in messages and reactions
+- Removed the window minimize animations (Mac-like); Windows' usual animation is always used
+- New: pressing X asks whether to close Wibn completely or keep it running in the background
+- Easier: one click on Wibn's icon next to the clock opens it, and its menu has "Open Wibn" and "Close Wibn"
+- Easier to use: the new Home page shows everything Wibn does as big tiles with one plain sentence each, and the side menu is sorted into clearer groups (Windows' look, Clean up the PC, Pictures and videos, Files, Tools)
+- Removed "Light Discord" (Dorion) from the Discord page
+- A nicer look: Home page tiles colored by group, and softer corners on options, buttons and the side menu
+- New: download a whole YouTube playlist: paste the playlist link into Ctrl+H (or a video link inside it and pick "Whole playlist"), and the videos are saved, numbered, in a folder named after the playlist
+- Removed the Taskbar, Widgets and Liquid Glass pages: they were causing problems, and we'll rebuild them, better. Windows' taskbar is back as it was, and the menus, the download window and the Start menu use a plain dark background

@@ -265,6 +265,25 @@ namespace WinPlus
             return null;
         }
 
+        /// <summary>The YouTube playlist a link is in (its list= id), or null.</summary>
+        public static string? PlaylistId(Uri uri)
+        {
+            if (SiteName(uri) != "YouTube") return null;
+            var m = Regex.Match(uri.Query, @"[?&]list=([A-Za-z0-9_-]{2,})");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        /// <summary>A link to a whole playlist (not a video that happens to be in one)?</summary>
+        public static bool IsPlaylistOnly(Uri uri)
+        {
+            if (PlaylistId(uri) == null) return false;
+            bool video = Regex.IsMatch(uri.Query, @"[?&]v=") || uri.Host.Contains("youtu.be")
+                      || uri.AbsolutePath.StartsWith("/shorts/") || uri.AbsolutePath.StartsWith("/live/");
+            return !video;
+        }
+
+        private static string PlaylistLink(string id) => "https://www.youtube.com/playlist?list=" + id;
+
         // ---- Download -------------------------------------------------------------------------
 
         private static int _active;
@@ -310,6 +329,9 @@ namespace WinPlus
                     target = "ytsearch1:" + song + " audio";
                     audio = true;
                 }
+                bool list = choice?.Playlist == true && cut == null && PlaylistId(uri) is not null;
+                if (list) target = PlaylistLink(PlaylistId(uri)!);
+                else if (choice != null) choice = choice with { Playlist = false };
                 Directory.CreateDirectory(temp);
                 status?.Invoke(cut != null ? Lang.T("يحمّل الجزء اللي اخترته ويقصّه…") : Lang.T("يتحمّل…"));
 
@@ -336,7 +358,10 @@ namespace WinPlus
                 var saved = new List<string>();
                 foreach (var f in files)
                 {
-                    string dest = Converter.UniquePath(Path.Combine(folder, Path.GetFileName(f)));
+                    // A playlist keeps its own folder (named after it); anything else goes straight in.
+                    string rel = list ? Path.GetRelativePath(temp, f) : Path.GetFileName(f);
+                    string dest = Converter.UniquePath(Path.Combine(folder, rel));
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                     DownloadsOrganizer.Skip(dest);   // it's where the user asked for it: don't sort it away
                     await Task.Run(() => File.Move(f, dest));
                     saved.Add(dest);
@@ -369,14 +394,16 @@ namespace WinPlus
         /// What to download: the video at most <see cref="MaxHeight"/> pixels high (0 = the best), or its sound
         /// as MP3 (<see cref="AudioKbps"/>, 0 = the best) or as the site's own M4A.
         /// </summary>
-        public sealed record Choice(bool Audio, int MaxHeight = 0, string AudioFormat = "mp3", int AudioKbps = 0, string VideoFormat = "mp4");
+        public sealed record Choice(bool Audio, int MaxHeight = 0, string AudioFormat = "mp3", int AudioKbps = 0, string VideoFormat = "mp4",
+                                   bool Playlist = false);
 
         /// <summary>
         /// How a download is going: the bytes so far (of every file it downloads, e.g. the picture then the sound),
         /// the total known so far, its speed (bytes a second) and what it does after downloading ("merge", "convert").
-        /// Unknown numbers are below 0.
+        /// Unknown numbers are below 0. In a playlist, <see cref="Item"/> of <see cref="Items"/> is the video it's on,
+        /// and Done / Total are that video's file only.
         /// </summary>
-        public sealed record DownloadState(long Done, long Total, double Speed, string? Phase);
+        public sealed record DownloadState(long Done, long Total, double Speed, string? Phase, int Item = 0, int Items = 0);
 
         /// <summary>Adds up yt-dlp's progress lines, file after file.</summary>
         private sealed class Meter
@@ -384,6 +411,7 @@ namespace WinPlus
             private readonly Action<DownloadState>? _report;
             private long _before, _lastDone, _lastTotal;
             private double _speed = -1;
+            private int _item, _items;
             public Meter(Action<DownloadState>? report) => _report = report;
 
             private static double Num(string[] p, int i) =>
@@ -398,6 +426,15 @@ namespace WinPlus
                 if (total <= 0) total = Num(parts, 3);
                 double speed = Num(parts, 4);
                 if (done < 0) return;
+                int item = (int)Num(parts, 5), items = (int)Num(parts, 6);
+                if (items > 1 && item > 0)
+                {
+                    // A playlist: how far into this video, and which one it is.
+                    _item = item; _items = items;
+                    if (speed > 0) _speed = speed;
+                    _report(new DownloadState(done, total > 0 ? (long)total : -1, _speed, null, item, items));
+                    return;
+                }
                 // A new file started (the sound after the picture): the last one is done.
                 if (done < _lastDone / 2 && _lastTotal > 0) _before += _lastTotal;
                 _lastDone = done;
@@ -412,7 +449,7 @@ namespace WinPlus
                 string? phase = line.StartsWith("[Merger]") ? "merge"
                               : line.StartsWith("[ExtractAudio]") || line.StartsWith("[VideoConvertor]") ? "convert"
                               : null;
-                if (phase != null) _report(new DownloadState(_before + _lastDone, _lastTotal > 0 ? _before + _lastTotal : -1, -1, phase));
+                if (phase != null) _report(new DownloadState(_before + _lastDone, _lastTotal > 0 ? _before + _lastTotal : -1, -1, phase, _item, _items));
             }
         }
 
@@ -436,7 +473,8 @@ namespace WinPlus
         /// then it can still be downloaded, only without those details.
         /// </summary>
         public sealed record VideoDetails(Uri Link, string Site, bool Known, string Title, string? Uploader, double Duration, string? Thumbnail,
-                                          List<Quality> Qualities, long AudioSize, int MaxSingleFile, bool Many, bool AudioOnly, long OpusSize = 0);
+                                          List<Quality> Qualities, long AudioSize, int MaxSingleFile, bool Many, bool AudioOnly, long OpusSize = 0,
+                                          bool Playlist = false, int Count = 0);
 
         /// <summary>Does this video need FFmpeg for that choice (joining a picture and a sound, or making an MP3)?</summary>
         public static bool NeedsFfmpeg(VideoDetails d, Choice c)
@@ -464,6 +502,7 @@ namespace WinPlus
                 try { song = await SpotifySongAsync(uri); } catch { }
                 return Unknown(song ?? "Spotify", audioOnly: true);
             }
+            if (IsPlaylistOnly(uri)) return await GetPlaylistDetailsAsync(uri);
             uri = await ResolveShareLinkAsync(uri, site);
             string? text = await InfoJsonAsync(uri, playlist: site != "YouTube");
             if (text == null) return Unknown(site);
@@ -576,13 +615,62 @@ namespace WinPlus
             }
         }
 
+        /// <summary>
+        /// The YouTube playlist the link is in (or is): its name, channel, how many videos and how long all of
+        /// them are. Only the list is read (fast), not each video.
+        /// </summary>
+        public static async Task<VideoDetails> GetPlaylistDetailsAsync(Uri uri)
+        {
+            string? id = PlaylistId(uri);
+            var unknown = new VideoDetails(uri, "YouTube", false, Lang.T("قائمة تشغيل"), null, 0, null, StandardQualities(), 0, 0, true, false,
+                                           Playlist: true);
+            if (id == null) return unknown;
+            if (!File.Exists(ExePath)) await InstallAsync(null, CancellationToken.None);
+            await UpdateAsync(force: false);
+            string? text = await InfoJsonAsync(new Uri(PlaylistLink(id)), playlist: true, flat: true);
+            if (text == null) return unknown;
+            try
+            {
+                using var doc = JsonDocument.Parse(text);
+                var root = doc.RootElement;
+                static string Str(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                static double Dbl(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+                int count = 0;
+                double duration = 0;
+                string? thumb = null;
+                if (root.TryGetProperty("entries", out var entries) && entries.ValueKind == JsonValueKind.Array)
+                    foreach (var e in entries.EnumerateArray())
+                    {
+                        count++;
+                        duration += Dbl(e, "duration");
+                        if (thumb == null && Str(e, "id") is { Length: > 0 } vid) thumb = $"https://i.ytimg.com/vi/{vid}/hqdefault.jpg";
+                    }
+                if (Dbl(root, "playlist_count") is > 0 and var pc) count = Math.Max(count, (int)pc);
+                if (count == 0) return unknown;
+                string title = Str(root, "title") is { Length: > 0 } t ? t : Lang.T("قائمة تشغيل");
+                string uploader = Str(root, "uploader") is { Length: > 0 } u ? u : Str(root, "channel");
+                return new VideoDetails(uri, "YouTube", true, title, uploader.Length > 0 ? uploader : null, duration, thumb,
+                                        StandardQualities(), 0, 0, true, false, Playlist: true, Count: count);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("playlist details", ex);
+                return unknown;
+            }
+        }
+
+        /// <summary>The usual YouTube qualities (each video gets the nearest it has); sizes not known.</summary>
+        private static List<Quality> StandardQualities() =>
+            new[] { 2160, 1440, 1080, 720, 480, 360 }.Select(h => new Quality(h, 0)).ToList();
+
         /// <summary>yt-dlp's answer about a link (JSON), with the browser's sign-in when the site wants one; null if none.</summary>
-        private static async Task<string?> InfoJsonAsync(Uri uri, bool playlist)
+        private static async Task<string?> InfoJsonAsync(Uri uri, bool playlist, bool flat = false)
         {
             foreach (var cookies in new string?[] { null }.Concat(Browsers()))
             {
                 var args = new List<string> { "-J", "--force-ipv4", "--no-warnings", "--encoding", "utf-8" };
-                args.AddRange(playlist ? new[] { "--yes-playlist", "-I", "1:10" } : new[] { "--no-playlist" });
+                if (flat) args.AddRange(new[] { "--flat-playlist", "--yes-playlist" });
+                else args.AddRange(playlist ? new[] { "--yes-playlist", "-I", "1:10" } : new[] { "--no-playlist" });
                 using var jar = await AddCookiesAsync(args, cookies, "yt-dlp");
                 args.Add("--");
                 args.Add(uri.ToString());
@@ -861,6 +949,7 @@ namespace WinPlus
             string e = error.ToLowerInvariant();
             return e.Contains("login") || e.Contains("log in") || e.Contains("cookies") || e.Contains("sign in")
                 || e.Contains("authentication") || e.Contains("blocked by network security")   // Reddit
+                || e.Contains("playlist does not exist")   // YouTube says this for a private playlist too
                 || e.Contains("rate-limit") || e.Contains("rate limit") || e.Contains("401") || e.Contains("403");
         }
 
@@ -908,6 +997,8 @@ namespace WinPlus
             string e = (error ?? "").ToLowerInvariant();
             if (AccountChallenged(e))
                 return Lang.T("الموقع وقّف حسابك مؤقت عشان يتأكد إنه أنت. افتح الموقع من المتصفح أو الجوال وأكّد، وانتظر شوي قبل تحمّل مرة ثانية.");
+            if (e.Contains("playlist does not exist") || e.Contains("playlist is private"))
+                return Lang.T("ما قدرت أفتح القائمة. لو هي خاصة (Private) خلّها غير مدرجة (Unlisted) أو عامة من يوتيوب، وجرّب مرة ثانية.");
             if (BrowserLocked(e) && !HasSignIn)
                 return Lang.T("ما قدرت أقرأ تسجيل دخولك من المتصفح (كروم وإيدج وأغلب المتصفحات يقفلونه). اضغط \"سجّل دخول\" في Wibn ← تحميل المقاطع، أو سكّر المتصفح وجرّب مرة ثانية.");
             if (e.Contains("private") || NeedsLogin(e))
@@ -936,7 +1027,9 @@ namespace WinPlus
                                                                                      Choice? choice = null, Action<DownloadState>? progress = null)
         {
             string? ffmpeg = Converter.FindFfmpeg();
-            string name = "%(title).100B [%(id)s]";
+            bool list = choice?.Playlist == true;
+            // A playlist: a folder named after it, the videos numbered in its order.
+            string name = list ? "%(playlist_title).80B/%(playlist_index)03d - %(title).100B [%(id)s]" : "%(title).100B [%(id)s]";
             if (cut is Cut c) name += $" ({TimeName(c.Start)} - {TimeName(c.End)})";
             var args = new List<string>
             {
@@ -946,11 +1039,13 @@ namespace WinPlus
                 "-o", name + ".%(ext)s",
                 "--print", "after_move:WPFILE:%(filepath)s",
                 "--progress", "--progress-template",
-                "download:WPPROG:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s",
+                "download:WPPROG:%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(info.playlist_autonumber)s|%(info.n_entries)s",
             };
             // A YouTube link inside a playlist means that one video; elsewhere a link
             // with several (an Instagram or X post) means all of them.
-            if (site == "YouTube") args.Add("--no-playlist");
+            // A playlist: all of it, skipping the ones that can't be had (private, removed).
+            if (list) args.AddRange(new[] { "--yes-playlist", "--ignore-errors" });
+            else if (site == "YouTube") args.Add("--no-playlist");
             else args.AddRange(new[] { "--yes-playlist", "-I", "1:30" });
             if (site == "TikTok") args.AddRange(new[] { "--impersonate", "chrome" });   // TikTok blocks plain requests
             using var jar = await AddCookiesAsync(args, cookies, "yt-dlp");
@@ -1022,10 +1117,12 @@ namespace WinPlus
                 if (!line.StartsWith("WPPROG:")) { meter.Line(line); return; }
                 string[] parts = line.Substring(7).Split('|');
                 string percent = parts[0].Trim();
+                if (parts.Length > 6 && int.TryParse(parts[5].Trim(), out int item) && int.TryParse(parts[6].Trim(), out int items) && items > 1)
+                    percent = $"{item}/{items} · {percent}";
                 App.SetTrayText(Lang.T("Wibn: يتحمّل ") + percent);
                 status?.Invoke(Lang.T("يتحمّل ") + percent);
                 meter.Progress(parts);
-            });
+            }, list ? TimeSpan.FromHours(12) : null);
 
             // This yt-dlp can't pretend to be a browser: the same without it.
             if (site == "TikTok" && error.Contains("mpersonat", StringComparison.OrdinalIgnoreCase) && FinishedFiles(temp).Count == 0)
@@ -1094,7 +1191,8 @@ namespace WinPlus
         }
 
         /// <summary>Runs a tool hidden; returns its exit code and what it said on stderr.</summary>
-        private static async Task<(int exit, string error)> RunToolAsync(string exe, List<string> args, string workDir, Action<string>? onLine)
+        private static async Task<(int exit, string error)> RunToolAsync(string exe, List<string> args, string workDir, Action<string>? onLine,
+                                                                         TimeSpan? limit = null)
         {
             var psi = new ProcessStartInfo(exe)
             {
@@ -1117,7 +1215,7 @@ namespace WinPlus
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             var done = p.WaitForExitAsync();
-            if (await Task.WhenAny(done, Task.Delay(TimeSpan.FromMinutes(30))) != done)
+            if (await Task.WhenAny(done, Task.Delay(limit ?? TimeSpan.FromMinutes(30))) != done)
             {
                 try { p.Kill(true); } catch { }
                 return (-1, "timed out");

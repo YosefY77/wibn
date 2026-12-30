@@ -36,8 +36,6 @@ namespace WinPlus
         private readonly TranslateTransform _shake = new();
         private bool _closing;
         private readonly Border _host;
-        private LiquidGlass? _glass;
-        private readonly System.Windows.Threading.DispatcherTimer _glassSoon = new() { Interval = TimeSpan.FromMilliseconds(160) };
 
         // Text and button colors: light on a dark glass, dark when what's behind is light.
         private readonly SolidColorBrush _ink = new(Color.FromRgb(0xF5, 0xF5, 0xF7));
@@ -57,8 +55,8 @@ namespace WinPlus
         private readonly Image _thumb;
         private readonly Border _thumbBox, _durationBadge;
         private readonly TextBlock _durationText, _title, _meta;
-        private readonly StackPanel _kindRow;
-        private readonly Border _videoTab, _audioTab;
+        private readonly StackPanel _kindRow, _scopeRow;
+        private readonly Border _videoTab, _audioTab, _oneTab, _listTab;
         private readonly WrapPanel _options;
         private readonly StackPanel _formatRow;
         private readonly Border _download;
@@ -72,6 +70,9 @@ namespace WinPlus
         private int _fetchId;
         private Uri? _link;
         private VideoDownloader.VideoDetails? _details;
+        // A YouTube video that's in a playlist: that video, or the whole playlist (each one's details kept).
+        private bool _playlist;
+        private VideoDownloader.VideoDetails? _videoDetails, _listDetails;
         private bool _audio = VideoDownloader.AudioOnly;
         private int _height = VideoDownloader.LastHeight;
         private int _videoFormat = VideoDownloader.LastVideoFormat;
@@ -204,6 +205,12 @@ namespace WinPlus
             info.Children.Add(_thumbBox);
             info.Children.Add(infoText);
 
+            _oneTab = Tab("\uE714", Lang.T("هذا المقطع"), () => PickScope(false));
+            _listTab = Tab("\uE8FD", Lang.T("القائمة كاملة"), () => PickScope(true));
+            _scopeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
+            _scopeRow.Children.Add(_oneTab);
+            _scopeRow.Children.Add(_listTab);
+
             _formatRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
             _options = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
 
@@ -247,6 +254,7 @@ namespace WinPlus
             _panel = new StackPanel { Visibility = Visibility.Collapsed, FlowDirection = Lang.Flow };
             _panel.Children.Add(new Border { Height = 1, Background = _line, Margin = new Thickness(-4, 8, -4, 12) });
             _panel.Children.Add(info);
+            _panel.Children.Add(_scopeRow);
             _panel.Children.Add(_formatRow);
             _panel.Children.Add(_options);
             _panel.Children.Add(_progressBox);
@@ -277,11 +285,8 @@ namespace WinPlus
             PreviewKeyDown += OnKey;
             Deactivated += (_, _) => Dismiss();   // a click anywhere else: it goes the same way as Esc (a download goes on)
             Loaded += OnLoaded;
-            Closed += (_, _) => { _glassSoon.Stop(); _glass?.Dispose(); Detach(); };
+            Closed += (_, _) => Detach();
             RestoreSession();
-            // The card grew (the panel opened, a longer title…): its glass is made again for the new size.
-            _glassSoon.Tick += (_, _) => { _glassSoon.Stop(); StartGlass(); };
-            _card.SizeChanged += (_, e) => { if (IsLoaded && Math.Abs(e.NewSize.Height - e.PreviousSize.Height) > 0.5) { _glassSoon.Stop(); _glassSoon.Start(); } };
         }
 
         // ---- Little controls ------------------------------------------------------------------------
@@ -361,8 +366,6 @@ namespace WinPlus
             Left = screen.X / dpi.DpiScaleX + (screen.Width / dpi.DpiScaleX - w) / 2;
             Top = screen.Y / dpi.DpiScaleY + screen.Height / dpi.DpiScaleY * 0.24 - 30;
 
-            // After the window has moved to its place (so the right area is copied).
-            Dispatcher.BeginInvoke(new Action(StartGlass), System.Windows.Threading.DispatcherPriority.Background);
 
             // Get the keyboard (the shortcut gives us the right to come to the front).
             var hwnd = new WindowInteropHelper(this).Handle;
@@ -378,38 +381,6 @@ namespace WinPlus
             _scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1, Ms(300)) { EasingFunction = spring });
             _scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, 1, Ms(300)) { EasingFunction = spring });
             _shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-14, 0, Ms(280)) { EasingFunction = smooth });
-        }
-
-        /// <summary>Liquid glass: what's behind, bent at the edges. Without it (older Windows) the plain dark background stays.</summary>
-        private void StartGlass()
-        {
-            if (_closing) return;
-            try
-            {
-                _glass?.Dispose();
-                _glass = null;
-                if (!GlassSettings.Video.On) return;
-                // Live: what's behind it as it is now (windows, videos…), not one picture taken when it opened.
-                var glass = new LiquidGlass(this, _host, _card, new Thickness(40, 30, 0, 0), 14, GlassSettings.Video, live: true);
-                if (!glass.Available) return;
-                _glass = glass;
-                _card.BorderBrush = new LinearGradientBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), 90);
-                glass.LightBehindChanged += OnLightBehind;
-                glass.Start();
-            }
-            catch (Exception ex) { CrashLog.Write("liquid glass", ex); }
-        }
-
-        /// <summary>Light behind the glass: dark text (and back), smoothly.</summary>
-        private void OnLightBehind(bool light)
-        {
-            void To(SolidColorBrush brush, Color color) =>
-                brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(color, Ms(200)));
-            To(_ink, light ? Color.FromRgb(0x1C, 0x1C, 0x1E) : Color.FromRgb(0xF5, 0xF5, 0xF7));
-            To(_inkMuted, light ? Color.FromArgb(0x99, 0x3C, 0x3C, 0x43) : Color.FromArgb(0x8C, 0xEB, 0xEB, 0xF5));
-            To(_buttonIdle, light ? Color.FromArgb(0x1A, 0x00, 0x00, 0x00) : Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
-            To(_buttonHover, light ? Color.FromArgb(0x2E, 0x00, 0x00, 0x00) : Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
-            To(_line, light ? Color.FromArgb(0x22, 0x00, 0x00, 0x00) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
         }
 
         private static Duration Ms(int ms) => new(TimeSpan.FromMilliseconds(ms));
@@ -463,7 +434,8 @@ namespace WinPlus
             if (_busy) { Shake(); return; }   // one at a time in the panel
             Detach(forget: true);
             _link = uri;
-            _details = null;
+            _details = _videoDetails = _listDetails = null;
+            _playlist = VideoDownloader.IsPlaylistOnly(uri);
             _done = false;
             if (!_expanded)
             {
@@ -476,16 +448,38 @@ namespace WinPlus
                     _panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
                 }
             }
-            _ = FetchAsync(uri);
+            UpdateScope();
+            _ = FetchAsync(uri, _playlist);
         }
 
-        private async System.Threading.Tasks.Task FetchAsync(Uri uri)
+        /// <summary>The "this video / whole playlist" choice: only for a YouTube video that's in a playlist.</summary>
+        private void UpdateScope()
+        {
+            bool both = _link != null && VideoDownloader.PlaylistId(_link) != null && !VideoDownloader.IsPlaylistOnly(_link);
+            _scopeRow.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
+            StyleTab(_oneTab, !_playlist);
+            StyleTab(_listTab, _playlist);
+        }
+
+        private void PickScope(bool list)
+        {
+            if (_link == null || list == _playlist) return;
+            _playlist = list;
+            UpdateScope();
+            var known = list ? _listDetails : _videoDetails;
+            if (known != null) { ++_fetchId; ShowDetails(known); }
+            else _ = FetchAsync(_link, list);
+        }
+
+        private async System.Threading.Tasks.Task FetchAsync(Uri uri, bool list)
         {
             int id = ++_fetchId;
             string site = VideoDownloader.SiteName(uri) ?? uri.Host;
+            _details = null;
             _thumb.Source = null;
             _durationBadge.Visibility = Visibility.Collapsed;
-            _title.Text = VideoDownloader.IsInstalled ? Lang.T("يجيب معلومات المقطع…") : Lang.T("أول مرة: ينزّل أداة التحميل (yt-dlp)، لحظات…");
+            _title.Text = !VideoDownloader.IsInstalled ? Lang.T("أول مرة: ينزّل أداة التحميل (yt-dlp)، لحظات…")
+                        : list ? Lang.T("يجيب معلومات القائمة…") : Lang.T("يجيب معلومات المقطع…");
             _meta.Text = site;
             _kindRow.Visibility = Visibility.Collapsed;
             _options.Children.Clear();
@@ -495,12 +489,14 @@ namespace WinPlus
             SetButton(Lang.T("تحميل"), "", Accent);
 
             VideoDownloader.VideoDetails details;
-            try { details = await VideoDownloader.GetDetailsAsync(uri); }
+            try { details = list ? await VideoDownloader.GetPlaylistDetailsAsync(uri) : await VideoDownloader.GetDetailsAsync(uri); }
             catch (Exception ex)
             {
                 if (ex is not VideoDownloader.UserMessage) CrashLog.Write("video details", ex);
                 details = new VideoDownloader.VideoDetails(uri, site, false, site, null, 0, null, new List<VideoDownloader.Quality>(), 0, 0, false, false);
             }
+            if (_link != uri) return;
+            if (list) _listDetails = details; else _videoDetails = details;   // kept for going back and forth
             if (id != _fetchId || _closing || _busy || _done) return;
             ShowDetails(details);
         }
@@ -512,13 +508,21 @@ namespace WinPlus
             var meta = new List<string>();
             if (d.Uploader != null) meta.Add(d.Uploader);
             meta.Add(d.Site);
-            if (d.Many) meta.Add(Lang.T("أكثر من ملف"));
+            if (d.Playlist) meta.Add(Lang.T("قائمة تشغيل"));
+            else if (d.Many) meta.Add(Lang.T("أكثر من ملف"));
             _meta.Text = string.Join("  ·  ", meta);
-            if (d.Duration > 0)
+            if (d.Playlist && d.Count > 0)
+            {
+                _durationText.Text = Lang.F("{0} مقطع", d.Count);
+                _durationBadge.Visibility = Visibility.Visible;
+            }
+            else if (d.Duration > 0)
             {
                 _durationText.Text = Clock(d.Duration);
                 _durationBadge.Visibility = Visibility.Visible;
             }
+            else _durationBadge.Visibility = Visibility.Collapsed;
+            _thumb.Source = null;
             if (d.Thumbnail != null)
             {
                 try
@@ -534,7 +538,10 @@ namespace WinPlus
             }
             if (d.AudioOnly) _audio = true;
             _kindRow.Visibility = d.AudioOnly ? Visibility.Collapsed : Visibility.Visible;
-            SetMessage(d.Known ? "" : Lang.T("ما قدرت أجيب تفاصيله، بس تقدر تحمّله."), _inkMuted);
+            if (d.Playlist && !d.Known) SetMessage("⚠ " + Lang.T("ما قدرت أفتح القائمة. لو هي خاصة (Private) خلّها غير مدرجة (Unlisted) أو عامة من يوتيوب، وجرّب مرة ثانية."), Warn);
+            else SetMessage(d.Playlist ? Lang.T("تنحفظ كلها في مجلد باسم القائمة.")
+                            : d.Known ? "" : Lang.T("ما قدرت أجيب تفاصيله، بس تقدر تحمّله."), _inkMuted);
+            UpdateScope();
             ShowOptions();
         }
 
@@ -708,9 +715,9 @@ namespace WinPlus
 
         private VideoDownloader.Choice CurrentChoice()
         {
-            if (_audio) return new VideoDownloader.Choice(true, 0, AudioFormat, AudioFormat == "mp3" ? _mp3Kbps : 0);
+            if (_audio) return new VideoDownloader.Choice(true, 0, AudioFormat, AudioFormat == "mp3" ? _mp3Kbps : 0, Playlist: _playlist);
             int h = _details is { } d ? PickedHeight(d) : 0;
-            return new VideoDownloader.Choice(false, h, VideoFormat: VideoFormat);
+            return new VideoDownloader.Choice(false, h, VideoFormat: VideoFormat, Playlist: _playlist);
         }
 
         // ---- Download -------------------------------------------------------------------------------
@@ -808,6 +815,20 @@ namespace WinPlus
             private void OnProgress(VideoDownloader.DownloadState s)
             {
                 if (!Running) return;
+                if (s.Items > 1)
+                {
+                    // A playlist: the bar goes across all of it, video after video.
+                    double one = s.Phase != null ? 1 : s.Total > 0 ? Math.Clamp((double)s.Done / s.Total, 0, 1) : 0;
+                    double f = Math.Clamp((s.Item - 1 + one) / s.Items, 0, 1);
+                    if (f >= Fraction) Fraction = f;
+                    string doing = s.Phase == "merge" ? Lang.T("يدمج الصوت مع الفيديو…")
+                                 : s.Phase == "convert" ? Lang.T("يحوّل الملف…")
+                                 : s.Total > 0 ? Lang.F("{0} من {1}", ShellOps.FormatSize(s.Done), ShellOps.FormatSize(s.Total)) : "";
+                    Left = Lang.F("مقطع {0} من {1}", s.Item, s.Items) + (doing.Length > 0 ? "  ·  " + doing : "");
+                    Right = s.Speed > 0 && s.Phase == null ? ShellOps.FormatSize((long)s.Speed) + "/s" : Right;
+                    Raise();
+                    return;
+                }
                 if (s.Phase == "merge" || s.Phase == "convert")
                 {
                     Fraction = 1;
@@ -896,6 +917,8 @@ namespace WinPlus
             if (vf >= 0) _videoFormat = vf;
             if (af >= 0) _audioFormat = af;
             if (s.Choice.AudioKbps > 0) _mp3Kbps = s.Choice.AudioKbps;
+            _playlist = s.Choice.Playlist;
+            UpdateScope();
             if (s.Details != null) ShowDetails(s.Details);
             else
             {
@@ -917,6 +940,7 @@ namespace WinPlus
             double dim = s.Running ? 0.55 : 1;
             foreach (UIElement o in _options.Children) o.Opacity = dim;
             _kindRow.Opacity = dim;
+            _scopeRow.Opacity = dim;
             _formatRow.Opacity = dim;
             _download.Opacity = s.Running ? 0.6 : 1;
             _download.Cursor = s.Running ? Cursors.Arrow : Cursors.Hand;

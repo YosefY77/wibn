@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -23,63 +23,13 @@ namespace WinPlus
                 Text = Lang.T("لما تضيف أو تشيل إضافة، ديسكورد يتسكّر ويفتح من جديد لحاله."),
             });
 
-            // ---- A light Discord (Rust)
-            Children.Add(new TextBlock { Style = St("Section"), Text = Lang.T("ديسكورد خفيف"), Margin = new Thickness(2, 24, 0, 8), FontSize = 18 });
+            // ---- Discord's memory
+            Children.Add(new TextBlock { Style = St("Section"), Text = Lang.T("الرام"), Margin = new Thickness(2, 24, 0, 8), FontSize = 18 });
             var trim = new CheckBox { Style = St("Switch"), IsChecked = SettingsStore.DiscordTrim };
             trim.Checked += (_, _) => { SettingsStore.DiscordTrim = true; DiscordTrim.Apply(); };
             trim.Unchecked += (_, _) => { SettingsStore.DiscordTrim = false; DiscordTrim.Apply(); };
-            Children.Add(VideoPage.Row(trim, "", Lang.T("خفّف رام ديسكورد"),
-                Lang.T("لما ديسكورد أو Dorion مو قدامك، Wibn يرجّع لويندوز الرام اللي ما يستخدمها (من حوالي 1100 ميقا لين 100 إلى 500). ولما يكون قدامك ما يلمسه أبد."), 3));
-            Children.Add(DorionRow());
-            Children.Add(new TextBlock
-            {
-                Style = St("RowDesc"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(5, 8, 3, 0),
-                Text = Lang.T("⚠ تنبيه: Dorion مفتوح المصدر ومعروف، وWibn ينزّله من صفحته الرسمية في GitHub بس. لكن ملفاته مو موقّعة، فممكن ويندوز يعطيك تحذير أول مرة. وأي برنامج ديسكورد غير الرسمي (حتى Vencord) يقدر نظريًا يوصل لحسابك، واستخدامه مخالف لشروط ديسكورد. ننصحك تشغّل المصادقة الثنائية (2FA) في حسابك."),
-            });
-        }
-
-        private static Border DorionRow()
-        {
-            var desc = new TextBlock { Style = St("RowDesc"), TextWrapping = TextWrapping.Wrap };
-            var main = new Button { Style = St("AccentButton"), Padding = new Thickness(16, 6, 16, 6), MinWidth = 90 };
-            var remove = new Button { Style = St("FlatButton"), Content = Lang.T("شيل"), Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0) };
-            string about = Lang.T("Dorion: ديسكورد مبني على Rust بدل Electron. حجمه تقريبًا 8 ميقا ويفتح أسرع، ورامه أقل شوي من ديسكورد العادي (ومع \"خفّف رام ديسكورد\" تنزل أكثر بكثير). يشتغل جنب ديسكورد العادي (تسجّل دخولك فيه مرة)، والإضافات اللي فوق تنتقل له لحالها.");
-
-            void Show(string? note = null)
-            {
-                bool have = Dorion.Installed;
-                main.Content = have ? Lang.T("افتح") : Lang.T("ثبّت");
-                remove.Visibility = have ? Visibility.Visible : Visibility.Collapsed;
-                main.IsEnabled = remove.IsEnabled = true;
-                desc.Text = note ?? (have ? Lang.T("✓ مثبّت") + (Dorion.Version is string v ? " (" + v + ")" : "") + "\n" + about : about);
-            }
-
-            main.Click += async (_, _) =>
-            {
-                main.IsEnabled = remove.IsEnabled = false;
-                try
-                {
-                    // Every time: the newest version first (downloaded only when there's a newer one), then it opens.
-                    await Dorion.InstallOrUpdateAsync(s => desc.Dispatcher.Invoke(() => desc.Text = s));
-                    await System.Threading.Tasks.Task.Run(() => DiscordMods.SyncDorion(restart: false));   // your add-ons go with it
-                    Dorion.Open();
-                    Show();
-                }
-                catch (Exception ex) { Show(Lang.T("ما زبطت:") + " " + ex.Message); }
-            };
-            remove.Click += async (_, _) =>
-            {
-                main.IsEnabled = remove.IsEnabled = false;
-                desc.Text = Lang.T("جاري الإزالة…");
-                try { await Dorion.UninstallAsync(); Show(); }
-                catch (Exception ex) { Show(Lang.T("ما زبطت:") + " " + ex.Message); }
-            };
-
-            Show();
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-            buttons.Children.Add(main);
-            buttons.Children.Add(remove);
-            return VideoPage.Row(buttons, "", Lang.T("ديسكورد خفيف (Rust)"), desc, 3);
+            Children.Add(VideoPage.Row(trim, "\uE964", Lang.T("خفّف رام ديسكورد"),
+                Lang.T("لما ديسكورد مو قدامك، Wibn يرجّع لويندوز الرام اللي ما يستخدمها. ولما يكون قدامك ما يلمسه أبد."), 3));
         }
 
         private static Border ModRow(DiscordMods.Mod mod)

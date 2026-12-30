@@ -51,7 +51,6 @@ namespace WinPlus
         private readonly System.Windows.Shapes.Path _progressArc = new();
         private readonly List<Segment> _segments = new();
         private Ellipse _disc = null!;
-        private LiquidGlass? _glass;
         private bool _glassy;   // the disc is liquid glass: choices are see-through until hovered
 
         private string[]? _files;
@@ -96,8 +95,7 @@ namespace WinPlus
             Content = _root;
 
             SourceInitialized += (_, _) => PlaceAndStyle();
-            Loaded += (_, _) => { AnimateOpen(); StartGlass(); };
-            Closed += (_, _) => _glass?.Dispose();
+            Loaded += (_, _) => AnimateOpen();
             DragEnter += OnDragEnter;
             DragOver += OnDragOver;
             DragLeave += (_, _) => SetHover(-1);
@@ -395,26 +393,6 @@ namespace WinPlus
         }
 
         private const double GlassIdleOpacity = 0.16;
-
-        /// <summary>Liquid glass behind the choices: what's under the menu, live, bent at the rim.</summary>
-        private void StartGlass()
-        {
-            try
-            {
-                var settings = GlassSettings.Menu(_mode);
-                if (!settings.On) return;
-                double offset = (Size - _disc.Width) / 2;
-                _glass = new LiquidGlass(this, this, _disc, new Thickness(offset, offset, 0, 0), _disc.Width / 2, settings);
-                if (!_glass.Available) { _glass = null; return; }
-                _glassy = true;
-                _disc.Stroke = new LinearGradientBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF), 90);
-                _disc.StrokeThickness = 1;
-                foreach (var s in _segments) { s.Fill.Color = Colors.White; s.Shape.Opacity = GlassIdleOpacity; }
-                // After the window has moved under the mouse (so the right area is copied).
-                Dispatcher.BeginInvoke(new Action(() => _glass?.Start()), DispatcherPriority.Background);
-            }
-            catch (Exception ex) { CrashLog.Write("liquid glass (menu)", ex); _glass = null; _glassy = false; }
-        }
 
         private void Highlight(Segment s, bool on)
         {

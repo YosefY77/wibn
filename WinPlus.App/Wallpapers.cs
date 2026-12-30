@@ -362,7 +362,6 @@ namespace WinPlus
                     StartWatch();
                 }
                 // The glass of the widgets and taskbars: a new picture of the desktop.
-                _ = Task.Delay(3500).ContinueWith(_ => LiquidGlass.RefreshDesktop());
             }
             catch (Exception ex)
             {
@@ -408,7 +407,6 @@ namespace WinPlus
             StopWatch();
             await Layer.StopAsync();
             VideoPlaying = false;
-            _ = Task.Delay(1500).ContinueWith(_ => LiquidGlass.RefreshDesktop());
             RaiseChanged();
         }
 

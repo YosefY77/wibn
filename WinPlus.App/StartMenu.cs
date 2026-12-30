@@ -37,10 +37,8 @@ namespace WinPlus
         public static event Action? AppsChanged;
         public static IReadOnlyList<App> Apps => _apps;
         public static bool Running => _on != null;
-        /// <summary>Wibn's Start menu is open now: every taskbar comes up with it (CustomTaskbar).</summary>
+        /// <summary>Wibn's Start menu is open now.</summary>
         public static bool IsOpen => _window?.IsOpen == true;
-        /// <summary>Open, and done coming up: the taskbars come up now (see StartMenuWindow.BarsDue).</summary>
-        public static bool BarsDue => _window is { IsOpen: true, BarsDue: true };
 
         /// <summary>
         /// The switch on the Start menu page. The feature only shows the page; the menu takes over
@@ -283,7 +281,7 @@ namespace WinPlus
                     string file = IconFile(path);
                     try
                     {
-                        if (TaskbarApps.ShellImage(path, IconPx) is not BitmapSource img) { File.Delete(file); continue; }
+                        if (ShellApps.ShellImage(path, IconPx) is not BitmapSource img) { File.Delete(file); continue; }
                         if (img.PixelWidth > IconPx)   // a bigger one than asked: made small, so the file is
                         {
                             var small = new TransformedBitmap(img, new ScaleTransform((double)IconPx / img.PixelWidth, (double)IconPx / img.PixelWidth));
@@ -364,7 +362,7 @@ namespace WinPlus
 
         // ---- Launching ------------------------------------------------------------------------------
 
-        public static void Launch(string path) => TaskbarApps.Launch(path);
+        public static void Launch(string path) => ShellApps.Launch(path);
 
         /// <summary>The program's own file, when the app is one (C:\...pp.exe), else null.</summary>
         public static string? FileOf(string path)

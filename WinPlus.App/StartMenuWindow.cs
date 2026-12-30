@@ -27,7 +27,6 @@ namespace WinPlus
         // rim's shine is full too (it was a fifth of the taskbar's), and the light under the mouse as small as on the
         // taskbar: there it's worked out from the bar's thickness, which always comes to its smallest, 30.
         private static readonly Brush GlassEdge = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
-        private const double TaskbarSpot = 30;
         private const int Columns = 6;
         private const int PinRows = 3;
 
@@ -61,15 +60,12 @@ namespace WinPlus
         private readonly TextBlock _userName;
         private Grid? _letters;
         private readonly OutsideClickWatcher _outside = new();
-        private LiquidGlass? _glass;
         private bool _waitingForGlass, _open, _closing, _closedForReal;
         private DateTime _closedAt = DateTime.MinValue;
         private readonly System.Windows.Threading.DispatcherTimer _revealFallback = new() { Interval = TimeSpan.FromMilliseconds(250) };
-        private readonly System.Windows.Threading.DispatcherTimer _dropGlass = new() { Interval = TimeSpan.FromSeconds(30) };
         // While open: it keeps next to the bars, so a bar that comes up (slides in) pushes it up with it, never over it.
         private readonly System.Windows.Threading.DispatcherTimer _follow = new(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
         private System.Windows.Forms.Screen? _screen;   // the screen it opened on (it stays there)
-        private long _revealedAt;
         private readonly List<(Border Row, string Path)> _resultRows = new();
         private int _selected = -1;
         private double _pinWidth = 96;
@@ -90,7 +86,7 @@ namespace WinPlus
             WindowStartupLocation = WindowStartupLocation.Manual;
             Width = 640;
             Height = 720;
-            FontFamily = Widgets.Font();
+            FontFamily = UiLook.Font();
             Foreground = _fg;
 
             // ---- Search
@@ -223,8 +219,7 @@ namespace WinPlus
             _outside.Clicked += OnClickSomewhere;
             _revealFallback.Tick += (_, _) => Reveal();
             _follow.Tick += (_, _) => { if (_open) Place(); else _follow.Stop(); };
-            _dropGlass.Tick += (_, _) => { _dropGlass.Stop(); if (!_open) StopGlass(); };   // closed a while: its glass rests
-            Closed += (_, _) => { _outside.Stop(); _follow.Stop(); StopGlass(); _revealFallback.Stop(); _dropGlass.Stop(); StartMenu.AppsChanged -= Rebuild; };
+                        Closed += (_, _) => { _outside.Stop(); _follow.Stop(); _revealFallback.Stop(); StartMenu.AppsChanged -= Rebuild; };
             Closing += (_, e) => { if (!_closedForReal) { e.Cancel = true; HideIt(); } };
             StartMenu.AppsChanged += Rebuild;
             Rebuild();
@@ -242,17 +237,8 @@ namespace WinPlus
         {
             _open = true;
             _closing = false;
-            // The bars are decided first, at once (where they end up is known now): the menu opens once, in its place.
-            // Every bar coming up with it (the taskbar, the clock's bar, the info bars) gets ready now but waits at
-            // the gate (BarsGate), and all of them start sliding in the very frame the menu starts (RevealNow).
             PerfProbe.Start("start open");
-            BarsDue = true;
-            BarsGate = true;
-            CustomTaskbar.TickNow();
-            InfoBar.ComeUpForStart();
-            PerfProbe.Note("bars up");
-            _dropGlass.Stop();
-            TaskbarAppMenu.WarmUp();   // the Start menu's shortcuts, read before a right-click needs them
+            AppActions.WarmUp();   // the Start menu's shortcuts, read before a right-click needs them
             _search.Text = "";
             CloseLetters();
             _allScroll.ScrollToTop();
@@ -269,26 +255,23 @@ namespace WinPlus
             _follow.Start();
             Activate();
             var hwnd = new WindowInteropHelper(this).Handle;
-            if (GetForegroundWindow() != hwnd) TaskbarApps.Activate(hwnd);   // Windows lets only the last input's app come forward
+            if (GetForegroundWindow() != hwnd) ShellApps.Activate(hwnd);   // Windows lets only the last input's app come forward
             _search.Focus();
             Keyboard.Focus(_search);
             _outside.Start();
 
-            if (_glass != null) { _glass.Follow(); Reveal(); return; }
             UpdateLayout();
-            _waitingForGlass = true;
-            _revealFallback.Start();
-            StartGlass();
-            if (_glass == null) Reveal();
+            ShowPlain();
+            Reveal();
         }
 
-        /// <summary>Next to the taskbar of the screen the mouse is on (Windows' or Wibn's), in the middle.</summary>
+        /// <summary>Next to Windows' taskbar on the screen the mouse is on, in the middle.</summary>
         private void Place()
         {
             var dpi = VisualTreeHelper.GetDpi(this);
             var screen = _screen ?? System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
             var whole = screen.Bounds;
-            var free = FreeArea(screen.WorkingArea, whole);
+            var free = screen.WorkingArea;
             double sx = dpi.DpiScaleX, sy = dpi.DpiScaleY;
             double x = free.X / sx, y = free.Y / sy, w = free.Width / sx, h = free.Height / sy;
             double width = Math.Min(640, w - 24), height = Math.Min(720, h - 24);
@@ -303,134 +286,27 @@ namespace WinPlus
             if (Math.Abs(Top - top) > 0.5) Top = top;
         }
 
-        /// <summary>
-        /// The screen minus Windows' taskbar and Wibn's own bars on it (its taskbar, the clock's bar,
-        /// the info bars), in pixels. A bar as thick as Windows' strip doesn't take room from the
-        /// work area, so the menu would sit on top of it.
-        /// </summary>
-        private System.Drawing.Rectangle FreeArea(System.Drawing.Rectangle area, System.Drawing.Rectangle whole)
-        {
-            int left = area.Left, top = area.Top, right = area.Right, bottom = area.Bottom;
-            foreach (Window win in Application.Current.Windows)
-            {
-                if (win is not (TaskbarBar or InfoBarWindow) || !win.IsVisible) continue;
-                var h = new WindowInteropHelper(win).Handle;
-                if (h == IntPtr.Zero || !GetWindowRect(h, out var r)) continue;
-                // Wibn's taskbar: where it ends up, not where it is in its slide (coming up with Start, the menu
-                // following it every frame stuttered). Sliding away, it's no longer in the way.
-                if (win is TaskbarBar bar)
-                {
-                    // (Hidden now, it comes up once the menu is up: its room is kept for it already.)
-                    if (!bar.Showing && !_open) continue;
-                    var spot = bar.AppsSpot;
-                    if (spot.Width > 0) r = spot;
-                }
-                if (r.Right <= whole.Left || r.Left >= whole.Right || r.Bottom <= whole.Top || r.Top >= whole.Bottom) continue;   // another screen
-                int cx = (r.Left + r.Right) / 2, cy = (r.Top + r.Bottom) / 2;
-                if (r.Right - r.Left >= r.Bottom - r.Top)
-                {
-                    if (cy < (whole.Top + whole.Bottom) / 2) top = Math.Max(top, r.Bottom);
-                    else bottom = Math.Min(bottom, r.Top);
-                }
-                else
-                {
-                    if (cx < (whole.Left + whole.Right) / 2) left = Math.Max(left, r.Right);
-                    else right = Math.Min(right, r.Left);
-                }
-            }
-            if (right - left < 200 || bottom - top < 200) return area;   // something odd: keep Windows' own work area
-            return System.Drawing.Rectangle.FromLTRB(left, top, right, bottom);
-        }
-
-        /// <summary>Open: the taskbars hidden (a maximized window, full screen) come up with it.</summary>
-        public bool BarsDue { get; private set; }
-
-        /// <summary>
-        /// Still coming up: the bars coming up with it are ready but don't slide in yet. They all start together
-        /// with the menu (see OpenGate), not each when its own glass is ready.
-        /// </summary>
-        public static bool BarsGate { get; private set; }
-
-        private static void OpenGate()
-        {
-            if (!BarsGate) return;
-            BarsGate = false;
-            CustomTaskbar.ReleaseHeld();
-            InfoBar.ReleaseHeld();
-        }
-
-        // The bars coming up with it wait for their glass: the menu waits with them (a moment at most), then the
-        // gate opens and the menu and every bar start in the same frame.
-        private long _barsWaitFrom;
-        private const int BarsWaitMs = 350;
-
-        private static bool BarsNotReady() => CustomTaskbar.BarsComingUp() || InfoBar.GlassPending;
-
         private void Reveal()
         {
             _waitingForGlass = false;
             _revealFallback.Stop();
-            CompositionTarget.Rendering -= WaitBars;
-            if (BarsNotReady())
-            {
-                _barsWaitFrom = Environment.TickCount64;
-                CompositionTarget.Rendering += WaitBars;
-                return;
-            }
-            RevealNow();
-        }
-
-        private void WaitBars(object? sender, EventArgs e)
-        {
-            if (!_open) { CompositionTarget.Rendering -= WaitBars; return; }
-            if (BarsNotReady() && Environment.TickCount64 - _barsWaitFrom < BarsWaitMs) return;
-            CompositionTarget.Rendering -= WaitBars;
             RevealNow();
         }
 
         private void RevealNow()
         {
             var d = AnimSettings.Open;
-            OpenGate();   // the bars start sliding in this same frame
-            PerfProbe.Note($"menu reveal ({d.TotalMilliseconds} ms), glass {(_glass == null ? "none" : _glass.GetType().Name)}");
+            PerfProbe.Note($"menu reveal ({d.TotalMilliseconds} ms)");
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             _card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, d) { EasingFunction = ease });
             _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(24, 0, d) { EasingFunction = ease });
-            // Its glass on the graphics card comes up once the card isn't see-through any more: looked at every
-            // frame for a moment, so the card lets it show right away (not up to a tenth of a second later).
-            _revealedAt = Environment.TickCount64;
-            CompositionTarget.Rendering -= WatchGlass;
-            CompositionTarget.Rendering += WatchGlass;
-        }
-
-        private void WatchGlass(object? sender, EventArgs e)
-        {
-            if (_glass == null || _glass.ShowsNow() || Environment.TickCount64 - _revealedAt > 600)
-            {
-                CompositionTarget.Rendering -= WatchGlass;
-                PerfProbe.Note($"menu glass shows: {_glass?.ShowsNow()}");
-            }
         }
 
         public void HideIt()
         {
             if (!_open && !IsVisible) return;
             _open = false;
-            bool barsWereUp = BarsDue;
-            BarsDue = false;
-            OpenGate();
-            if (barsWereUp)
-            {
-                // The bars go back as they were, but not from under the mouse: closed by a click on a taskbar
-                // app, they went away under that click and the app didn't open.
-                // All of them decided right here, one after the other (not the taskbar at its next tick and the
-                // info bars at theirs): they start sliding away in the same moment, with the menu.
-                CustomTaskbar.KeepUpUnderMouse();
-                CustomTaskbar.TickNow();
-                InfoBar.KeepUpUnderMouse();
-            }
             _follow.Stop();
-            CompositionTarget.Rendering -= WatchGlass;
             ClosePower();
             _outside.Stop();
             _revealFallback.Stop();
@@ -445,7 +321,6 @@ namespace WinPlus
                 if (!_closing) return;   // opened again meanwhile
                 _closing = false;
                 Hide();
-                _dropGlass.Start();
             };
             _card.BeginAnimation(OpacityProperty, fade);
             _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(16, d) { EasingFunction = ease });
@@ -745,10 +620,10 @@ namespace WinPlus
         private void AppMenu(StartMenu.App app, bool pinned)
         {
             var cm = new ContextMenu();
-            var found = TaskbarAppMenu.Resolve(app.Path);
-            List<TaskbarAppMenu.Recent> recent = new();
-            try { recent = TaskbarAppMenu.RecentFiles(TaskbarAppMenu.IdsOf(found).ToList()); } catch (Exception ex) { CrashLog.Write("start menu recent", ex); }
-            if (TaskbarAppMenu.RecentMenu(recent, found.Exe, HideIt) is { } sub)
+            var found = AppActions.Resolve(app.Path);
+            List<AppActions.Recent> recent = new();
+            try { recent = AppActions.RecentFiles(AppActions.IdsOf(found).ToList()); } catch (Exception ex) { CrashLog.Write("start menu recent", ex); }
+            if (AppActions.RecentMenu(recent, found.Exe, HideIt) is { } sub)
             {
                 cm.Items.Add(sub);
                 cm.Items.Add(new Separator());
@@ -760,16 +635,14 @@ namespace WinPlus
                     cm.Items.Add(Item("", Lang.T("انقله للأول"), () => { StartMenu.MovePin(app.Path, 0); FillPins(); }));
             }
             else cm.Items.Add(Item("", Lang.T("ثبّت في ابدأ"), () => { StartMenu.Pin(app.Path); FillPins(); }));
-            if (CustomTaskbar.Enabled)
-                cm.Items.Add(Item("", Lang.T("ثبّت في التاسك بار"), () => TaskbarApps.AddPin(app.Path)));
             string? shortcutOrProgram = found.Lnk ?? found.Exe;
             if (StartMenu.IsDesktopApp(app.Path) || shortcutOrProgram != null)
-                cm.Items.Add(Item("", Lang.T("شغّل كمسؤول"), () => Run(() => { if (shortcutOrProgram != null) TaskbarAppMenu.RunAsAdmin(shortcutOrProgram); else StartMenu.LaunchAsAdmin(app.Path); })));
+                cm.Items.Add(Item("", Lang.T("شغّل كمسؤول"), () => Run(() => { if (shortcutOrProgram != null) AppActions.RunAsAdmin(shortcutOrProgram); else StartMenu.LaunchAsAdmin(app.Path); })));
             // Like Windows: its shortcut in the Start menu's folder, or the program itself when it has none.
             if (shortcutOrProgram != null)
-                cm.Items.Add(Item("", Lang.T("افتح مكان الملف"), () => Run(() => TaskbarAppMenu.OpenLocation(shortcutOrProgram))));
+                cm.Items.Add(Item("", Lang.T("افتح مكان الملف"), () => Run(() => AppActions.OpenLocation(shortcutOrProgram))));
             if (shortcutOrProgram != null)
-                cm.Items.Add(Item("", Lang.T("الخصائص"), () => Run(() => TaskbarAppMenu.Properties(shortcutOrProgram))));
+                cm.Items.Add(Item("", Lang.T("الخصائص"), () => Run(() => AppActions.Properties(shortcutOrProgram))));
             cm.Items.Add(new Separator());
             cm.Items.Add(Item("", Lang.T("احذف البرنامج…"), () => Run(() => (Application.Current as WinPlus.App)?.ShowPage("uninstall"))));
             GlassMenu.OpenMenu(cm);
@@ -866,46 +739,14 @@ namespace WinPlus
             return b;
         }
 
-        // ---- Liquid glass (the widgets' settings and color) ---------------------------------------------
-
-        private void StartGlass()
-        {
-            StopGlass();
-            if (!GlassSettings.Start.On) { ShowPlain(); return; }   // its own switch (the rest keep their glass)
-            try
-            {
-                Point at = _card.TranslatePoint(new Point(0, 0), _host);
-                var glass = new LiquidGlass(this, _host, _card, new Thickness(at.X, at.Y, 0, 0), 16, GlassSettings.Widgets,
-                                            tint: Widgets.BackColor(), live: true, spot: TaskbarSpot, faceLight: 0);   // edges exactly like the taskbar's; no light on the card's face under the mouse (only the edges glow)
-                if (!glass.Available) { ShowPlain(); return; }
-                _glass = glass;
-                // Its own color stays under the glass: the glass lets it through only while it's really on the
-                // screen. See-through here, the menu had no glass and no color at all whenever its glass was late
-                // or hidden for a moment.
-                ShowPlain();
-                _card.BorderBrush = GlassEdge;
-                glass.LightBehindChanged += light =>
-                {
-                    SetLightBehind(light);
-                    if (_waitingForGlass) Reveal();
-                };
-                glass.Start();
-            }
-            catch (Exception ex) { ShowPlain(); CrashLog.Write("start menu glass", ex); }
-        }
-
-        private void StopGlass()
-        {
-            _glass?.Dispose();
-            _glass = null;
-        }
+        // ---- Its look --------------------------------------------------------------------------------------
 
         private void ShowPlain()
         {
-            var back = Widgets.BackColor();
+            var back = UiLook.BackColor();
             _card.Background = back is { } b ? new SolidColorBrush(Color.FromArgb(0xF0, b.Color.R, b.Color.G, b.Color.B)) : PlainBack;
             _card.BorderBrush = PlainEdge;
-            SetLightBehind(back is { } l && Widgets.Lightness(l.Color) > 0.6);
+            SetLightBehind(back is { } l && UiLook.Lightness(l.Color) > 0.6);
         }
 
         private void SetLightBehind(bool light)
@@ -923,6 +764,5 @@ namespace WinPlus
 
         [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out CustomTaskbar.RECT r);
     }
 }

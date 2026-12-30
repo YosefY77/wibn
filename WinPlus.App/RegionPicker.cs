@@ -68,14 +68,9 @@ namespace WinPlus
             _all = all;
             _windows = windows;
             _hintScreen = hintScreen;
-            var glass = GlassSettings.Capture;
-            _glassOn = false;                // the box is never glass: a plain white line
-            _barGlassOn = glass.On;
-            _bend = Math.Clamp(glass.Bend, 0, 100) / 100.0;
-            _dispersion = Math.Clamp(glass.Dispersion, 0, 100) / 100.0;
-            _frost = Math.Clamp(glass.Frost, 0, 12);
-            _tint = Math.Clamp(glass.Tint, 0, 80) / 100.0;
-            _rim = Math.Clamp(glass.Rim, 0, 100) / 100.0;
+            // No glass: a plain white line around the box, and a plain dark bar.
+            _glassOn = false;
+            _barGlassOn = false;
             _fw = frozen.Width;
             _fh = frozen.Height;
             _px = new int[_fw * _fh];
@@ -363,7 +358,7 @@ namespace WinPlus
             if (frostPx > 0)
             {
                 Array.Copy(_src, _blur, cw * ch);
-                LiquidGlass.BoxBlur(_blur, _tmp, cw, ch, frostPx);
+                ImageBlur.BoxBlur(_blur, _tmp, cw, ch, frostPx);
             }
 
             double hx = w / 2.0, hy = h / 2.0;

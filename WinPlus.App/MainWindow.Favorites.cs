@@ -14,7 +14,7 @@ namespace WinPlus
     /// Right-click on a side-menu page or on an option inside a page: add it to the favorites
     /// (a shortcut shown first in the side menu, under "خيارات مفضلة"; it stays in its own place too) or hide it. Hidden ones come back from
     /// the same right-click menu, under "الخيارات المخفية".
-    /// A page is kept by its key ("taskbar"); an option inside a page as "page|its title".
+    /// A page is kept by its key ("desktop"); an option inside a page as "page|its title".
     /// </summary>
     public partial class MainWindow
     {
@@ -28,13 +28,16 @@ namespace WinPlus
 
         private Dictionary<FrameworkElement, string> PageKeys => _pageKeys ??= new()
         {
-            [PageTaskbar] = "taskbar", [PageDesktop] = "desktop", [PageBig] = "big", [PageFind] = "find", [PageTemp] = "temp", [PageDup] = "dup",
-            [PageBin] = "bin", [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup", [PageUninstall] = "uninstall", [PageStartMenu] = "startmenu",
+            [PageDesktop] = "desktop", [PageBig] = "big", [PageFind] = "find", [PageTemp] = "temp", [PageDup] = "dup",
+            [PageBin] = "bin", [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup", [PageUninstall] = "uninstall", [PageStartMenu] = "startmenu", [PageTaskbar] = "wibnbar",
             [PageDownloads] = "downloads", [PageConvert] = "convert", [PageResize] = "resize", [PageCompress] = "compress",
             [PageArchive] = "archive", [PageAudioVideo] = "audiovideo", [PageVideoEdit] = "videoedit", [PageVideo] = "video", [PageCapture] = "capture",
-            [PageVolume] = "volume", [PageSpecs] = "specs", [PageGame] = "game", [PageWidgets] = "widgets",
-            [PageGlass] = "glass", [PageAnim] = "anim", [PageWallpapers] = "wallpapers", [PageDiscord] = "discord", [PageGeneral] = "general",
+            [PageVolume] = "volume", [PageSpecs] = "specs", [PageGame] = "game",
+            [PageAnim] = "anim", [PageWallpapers] = "wallpapers", [PageDiscord] = "discord", [PageGeneral] = "general",
         };
+
+        /// <summary>Pages taken out of Wibn: favorites kept from them (pages or options) aren't shown.</summary>
+        private static readonly HashSet<string> RemovedPages = new() { "taskbar", "widgets", "glass" };
 
         private static string RowPage(string id) => id.Split('|')[0];
         private static string RowTitle(string id) { int i = id.IndexOf('|'); return i < 0 ? id : id[(i + 1)..]; }
@@ -118,7 +121,7 @@ namespace WinPlus
             // A favorite is a shortcut: the page or option stays in its own place too.
             var favs = new List<RadioButton>();
             foreach (var k in SidePrefs.Favorites)
-                if (IsRowId(k) || NavOf(k) != null) favs.Add(FavItem(k));
+                if (!RemovedPages.Contains(RowPage(k)) && (IsRowId(k) || NavOf(k) != null)) favs.Add(FavItem(k));
 
             SideList.Children.Clear();
             if (favs.Count > 0 && _favHeader != null)

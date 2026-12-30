@@ -1,0 +1,408 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace WinPlus
+{
+    /// <summary>
+    /// Wibn's right-click menu: plain and dark, with submenus that open beside it.
+    /// It never takes the focus; a click anywhere else closes it.
+    /// </summary>
+    internal sealed class GlassMenu : Window
+    {
+        public sealed class Entry
+        {
+            public string Text = "", Glyph = "";
+            public Action? Run;
+            public bool Checked, IsLine, Enabled = true, StaysOpen;
+            public Brush? Swatch;                 // a color dot instead of a glyph (color choices)
+            public Func<bool>? CheckedNow;        // stays open: its check mark after a click
+            public List<Entry>? Children;
+            public Entry() { }
+            public Entry(string text, string glyph, Action? run = null) { Text = text; Glyph = glyph; Run = run; }
+            public static Entry Line => new() { IsLine = true };
+        }
+
+        private static readonly List<GlassMenu> Open = new();
+        private readonly GlassMenu? _parent;
+        private GlassMenu? _child;
+        private Border? _childRow;
+        private readonly IntPtr _hwnd;
+        private readonly Grid _host = new();
+        private readonly Border _card = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(4), BorderThickness = new Thickness(1) };
+        private readonly SolidColorBrush _ink = new(Colors.White);
+        private readonly SolidColorBrush _hover = new(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+        private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(60) };
+        private readonly DispatcherTimer _openSoon = new() { Interval = TimeSpan.FromMilliseconds(220) };
+        private double _scale = 1;
+        private bool _closed;
+
+        public GlassMenu(List<Entry> entries, GlassMenu? parent = null)
+        {
+            _parent = parent;
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            SizeToContent = SizeToContent.WidthAndHeight;
+            FlowDirection = Lang.Flow;
+            FontFamily = UiLook.Font();
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            _host.Children.Add(_card);
+            Content = _host;
+
+            _hwnd = new WindowInteropHelper(this).EnsureHandle();
+            long ex = GetWindowLongPtr(_hwnd, -20).ToInt64();
+            SetWindowLongPtr(_hwnd, -20, (IntPtr)(ex | 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */));
+            var src = HwndSource.FromHwnd(_hwnd);
+            src.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+            {
+                if (msg == 0x21 /* WM_MOUSEACTIVATE */) { handled = true; return (IntPtr)3; }
+                return IntPtr.Zero;
+            });
+            _scale = src.CompositionTarget.TransformToDevice.M11;
+
+            ApplyLook();
+            Fill(entries);
+            _openSoon.Tick += (_, _) => { _openSoon.Stop(); OpenPending(); };
+            _watch.Tick += (_, _) => Watch();
+            // The glass starts in ShowAt / ShowBeside, once the menu is in its place:
+            // on Loaded it's still where Show() put it, so it copied the wrong part of the desktop.
+            Open.Add(this);
+        }
+
+        /// <summary>The mouse is on an open glass menu (or one of its submenus).</summary>
+        public static bool MouseOverAny => Open.Any(m => m.IsMouseOver);
+
+        /// <summary>A glass menu is open now.</summary>
+        public static bool AnyOpen => Open.Count > 0;
+
+        /// <summary>The last menu <see cref="ShowInstead"/> opened (its owner can close it, e.g. a taskbar that hides).</summary>
+        public static GlassMenu? Last { get; private set; }
+
+        public bool IsClosed => _closed;
+
+        public static void CloseAll()
+        {
+            foreach (var m in Open.ToList()) m.CloseIt();
+        }
+
+        // ---- Every WPF right-click menu in Wibn opens as this one ------------------------------------
+
+        private static bool _installed;
+
+        /// <summary>
+        /// From now on, any ContextMenu Wibn opens (a widget's, a taskbar's, the info bar's…, and new ones later)
+        /// shows as a glass menu at the mouse instead, with the same items. Menus it can't show (custom
+        /// controls inside) and the text boxes' own cut/copy/paste menus stay as they are.
+        /// </summary>
+        public static void Install()
+        {
+            if (_installed) return;
+            _installed = true;
+            EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.OpenedEvent, new RoutedEventHandler(OnWpfMenuOpened));
+        }
+
+        /// <summary>
+        /// Shows a WPF menu straight away as a glass menu at the mouse, without opening the WPF one at all:
+        /// opened, its white window shows for a moment right where the glass menu goes, and the glass can copy it
+        /// (a white menu behind the glass one). False if it can't be shown that way (then open it as usual).
+        /// </summary>
+        public static bool ShowInstead(ContextMenu cm)
+        {
+            List<Entry>? entries;
+            try { entries = Convert(cm.Items); } catch (Exception ex) { CrashLog.Write("glass menu", ex); return false; }
+            if (entries == null || entries.Count == 0) return false;
+            GetCursorPos(out var pt);
+            try
+            {
+                CloseAll();
+                var m = new GlassMenu(entries);
+                Last = m;
+                m.ShowAt(pt.X, pt.Y);
+                return true;
+            }
+            catch (Exception ex) { CrashLog.Write("glass menu", ex); return false; }
+        }
+
+        /// <summary>Opens a right-click menu: as a glass menu when it can be, else the WPF one.</summary>
+        public static void OpenMenu(ContextMenu cm)
+        {
+            if (!ShowInstead(cm)) cm.IsOpen = true;
+        }
+
+        private static void OnWpfMenuOpened(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ContextMenu cm || !ReferenceEquals(e.OriginalSource, cm)) return;
+            if (cm.PlacementTarget is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox) return;
+            if (Convert(cm.Items) == null) return;
+            GetCursorPos(out var pt);
+            cm.Opacity = 0;   // never seen: it closes right away
+            // Its window is already on the screen: hide it now, so the glass menu's glass never copies it.
+            if (PresentationSource.FromVisual(cm) is HwndSource popup) ShowWindow(popup.Handle, 0 /* SW_HIDE */);
+            // After the menu's own Opened handlers (some fill their items there), before anything is drawn.
+            cm.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+            {
+                var entries = Convert(cm.Items);
+                cm.IsOpen = false;
+                cm.Opacity = 1;
+                if (entries == null || entries.Count == 0) return;
+                try
+                {
+                    CloseAll();
+                    new GlassMenu(entries).ShowAt(pt.X, pt.Y);
+                }
+                catch (Exception ex) { CrashLog.Write("glass menu", ex); }
+            }));
+        }
+
+        /// <summary>A WPF menu's items as glass menu entries; null if one of them can't be shown that way.</summary>
+        private static List<Entry>? Convert(ItemCollection items)
+        {
+            var list = new List<Entry>();
+            foreach (var o in items)
+            {
+                if (o is Separator s)
+                {
+                    if (s.Visibility == Visibility.Visible && list.Count > 0 && !list[^1].IsLine) list.Add(Entry.Line);
+                    continue;
+                }
+                if (o is not MenuItem mi) return null;
+                if (mi.Visibility != Visibility.Visible) continue;
+                string? text = TextOf(mi.Header) ?? (mi.Command as RoutedUICommand)?.Text;
+                if (text == null) return null;
+                var e = new Entry(text, "") { Enabled = mi.IsEnabled, Checked = mi.IsChecked };
+                if (mi.Icon is TextBlock tb) e.Glyph = tb.Text;
+                else if (mi.Icon is System.Windows.Shapes.Shape shape) e.Swatch = shape.Fill;
+                if (mi.HasItems)
+                {
+                    var children = Convert(mi.Items);
+                    if (children == null) return null;
+                    e.Children = children;
+                }
+                else
+                {
+                    var item = mi;
+                    e.StaysOpen = mi.StaysOpenOnClick;
+                    if (mi.IsCheckable) e.CheckedNow = () => item.IsChecked;
+                    e.Run = () =>
+                    {
+                        if (item.IsCheckable) item.IsChecked = !item.IsChecked;
+                        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+                        if (item.Command is { } cmd)
+                        {
+                            if (cmd is RoutedCommand rc)
+                            {
+                                var target = item.CommandTarget ?? item;
+                                if (rc.CanExecute(item.CommandParameter, target)) rc.Execute(item.CommandParameter, target);
+                            }
+                            else if (cmd.CanExecute(item.CommandParameter)) cmd.Execute(item.CommandParameter);
+                        }
+                    };
+                }
+                list.Add(e);
+            }
+            while (list.Count > 0 && list[^1].IsLine) list.RemoveAt(list.Count - 1);
+            return list;
+        }
+
+        private static string? TextOf(object? header)
+        {
+            switch (header)
+            {
+                case null: return null;
+                case string s: return s;
+                case TextBlock t: return t.Text;
+                case FrameworkElement fe:
+                    var parts = LogicalTreeHelper.GetChildren(fe).OfType<object>().Select(TextOf).Where(x => !string.IsNullOrEmpty(x)).ToList();
+                    return parts.Count > 0 ? string.Join(" ", parts) : null;
+                default: return header.ToString();
+            }
+        }
+
+        // ---- Look: the widgets' ---------------------------------------------------------------------
+
+        private void ApplyLook()
+        {
+            var back = UiLook.BackColor();
+            _card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+            _card.Background = back is { } b
+                ? new SolidColorBrush(Color.FromArgb(0xF0, b.Color.R, b.Color.G, b.Color.B))
+                : new SolidColorBrush(Color.FromArgb(0xE8, 0x1E, 0x1F, 0x22));
+            SetInk(back is { } l && UiLook.Lightness(l.Color) > 0.6);
+        }
+
+        private void SetInk(bool lightBehind)
+        {
+            _ink.Color = lightBehind ? Color.FromRgb(0x1C, 0x1C, 0x1E) : Color.FromRgb(0xF5, 0xF5, 0xF7);
+            _hover.Color = lightBehind ? Color.FromArgb(0x1E, 0, 0, 0) : Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF);
+        }
+
+        // ---- Rows -----------------------------------------------------------------------------------
+
+        private Entry? _pending;
+        private Border? _pendingRow;
+
+        private void Fill(List<Entry> entries)
+        {
+            var stack = new StackPanel { MinWidth = 210 };
+            bool anyCheck = entries.Any(e => e.Checked || e.CheckedNow != null || e.Swatch != null ||(e.Children == null && e.Glyph.Length == 0 && !e.IsLine));
+            foreach (var e in entries)
+            {
+                if (e.IsLine)
+                {
+                    stack.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4), Background = _ink, Opacity = 0.15 });
+                    continue;
+                }
+                var row = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 6, 10, 6), Background = Brushes.Transparent, Cursor = e.Enabled ? Cursors.Hand : Cursors.Arrow, Opacity = e.Enabled ? 1 : 0.45 };
+                var dock = new DockPanel();
+                string mark = e.Checked ? "" : e.Glyph;
+                var glyph = new TextBlock { Text = mark, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Width = 22, Foreground = _ink, VerticalAlignment = VerticalAlignment.Center };
+                if (e.Swatch != null && !e.Checked)
+                {
+                    var dot = new Grid { Width = 22 };
+                    dot.Children.Add(new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Fill = e.Swatch, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
+                    DockPanel.SetDock(dot, Dock.Left);
+                    dock.Children.Add(dot);
+                }
+                else
+                {
+                    DockPanel.SetDock(glyph, Dock.Left);
+                    if (mark.Length > 0 || anyCheck) dock.Children.Add(glyph);
+                }
+                if (e.Children != null)
+                {
+                    var arrow = new TextBlock { Text = FlowDirection == FlowDirection.RightToLeft ? "" : "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10, Foreground = _ink, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+                    DockPanel.SetDock(arrow, Dock.Right);
+                    dock.Children.Add(arrow);
+                }
+                // Clear to read on any glass: a bit bigger and heavier.
+                dock.Children.Add(new TextBlock { Text = e.Text, Foreground = _ink, FontSize = 14, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
+                row.Child = dock;
+
+                var entry = e;
+                row.MouseEnter += (_, _) =>
+                {
+                    if (!entry.Enabled) return;
+                    row.Background = _hover;
+                    if (_childRow == row) { _openSoon.Stop(); return; }
+                    _pending = entry; _pendingRow = row;
+                    _openSoon.Stop(); _openSoon.Start();   // open (or close) the submenu after a short pause
+                };
+                row.MouseLeave += (_, _) => { if (_childRow != row) row.Background = Brushes.Transparent; };
+                row.MouseLeftButtonUp += (_, ev) =>
+                {
+                    ev.Handled = true;
+                    if (!entry.Enabled) return;
+                    if (entry.Children != null) { _pending = entry; _pendingRow = row; OpenPending(); return; }
+                    if (entry.StaysOpen)
+                    {
+                        try { entry.Run?.Invoke(); } catch (Exception ex) { CrashLog.Write("desktop menu item", ex); }
+                        if (entry.CheckedNow != null) glyph.Text = entry.CheckedNow() ? "" : "";
+                        return;
+                    }
+                    CloseAll();
+                    try { entry.Run?.Invoke(); } catch (Exception ex) { CrashLog.Write("desktop menu item", ex); }
+                };
+                stack.Children.Add(row);
+            }
+            _card.Child = stack;
+        }
+
+        private void OpenPending()
+        {
+            if (_closed || _pendingRow == null || _pending == null) return;
+            if (_childRow == _pendingRow) return;
+            if (_child != null) { _child.CloseIt(); _child = null; }
+            if (_childRow != null) _childRow.Background = Brushes.Transparent;
+            _childRow = null;
+            if (_pending.Children == null) return;
+            _childRow = _pendingRow;
+            _childRow.Background = _hover;
+            _child = new GlassMenu(_pending.Children, this);
+            // Beside this row: to the side the text runs toward, or the other one if there's no room.
+            var a = _childRow.PointToScreen(new Point(0, 0));
+            var z = _childRow.PointToScreen(new Point(_childRow.ActualWidth, _childRow.ActualHeight));
+            double left = Math.Min(a.X, z.X), right = Math.Max(a.X, z.X), top = Math.Min(a.Y, z.Y);
+            _child.ShowBeside(left - 6 * _scale, right + 6 * _scale, top - 5 * _scale, FlowDirection == FlowDirection.RightToLeft);
+        }
+
+        // ---- Place ----------------------------------------------------------------------------------
+
+        /// <summary>The menu's corner at the mouse (screen pixels), kept on the screen.</summary>
+        public void ShowAt(int x, int y)
+        {
+            Show();
+            UpdateLayout();
+            double w = ActualWidth * _scale, h = ActualHeight * _scale;
+            var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, y)).WorkingArea;
+            bool rtl = FlowDirection == FlowDirection.RightToLeft;
+            double px = rtl ? x - w : x;
+            if (px + w > screen.Right) px = x - w;
+            if (px < screen.Left) px = x;
+            double py = y + h > screen.Bottom ? y - h : y;
+            px = Math.Clamp(px, screen.Left, Math.Max(screen.Left, screen.Right - w));
+            py = Math.Clamp(py, screen.Top, Math.Max(screen.Top, screen.Bottom - h));
+            Left = px / _scale;
+            Top = py / _scale;
+            UpdateLayout();
+            _watch.Start();
+        }
+
+        private void ShowBeside(double left, double right, double top, bool towardLeft)
+        {
+            Show();
+            UpdateLayout();
+            double w = ActualWidth * _scale, h = ActualHeight * _scale;
+            var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)left, (int)top)).WorkingArea;
+            double px = towardLeft ? left - w : right;
+            if (px < screen.Left) px = right;
+            if (px + w > screen.Right) px = left - w;
+            double py = Math.Clamp(top, screen.Top, Math.Max(screen.Top, screen.Bottom - h));
+            Left = px / _scale;
+            Top = py / _scale;
+            UpdateLayout();
+            _watch.Start();
+        }
+
+        // ---- Closing --------------------------------------------------------------------------------
+
+        private void Watch()
+        {
+            if (_closed || _parent != null) return;   // the first menu watches for all of them
+            bool down = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
+            bool esc = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+            if (esc || (down && !Open.Any(m => m.IsMouseOver))) CloseAll();
+        }
+
+        public void CloseIt()
+        {
+            if (_closed) return;
+            _closed = true;
+            _watch.Stop();
+            _openSoon.Stop();
+            _child?.CloseIt();
+            Open.Remove(this);
+            try { Close(); } catch { }
+        }
+
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out System.Drawing.Point pt);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr h, int index, IntPtr value);
+    }
+}

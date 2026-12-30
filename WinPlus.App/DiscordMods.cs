@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -44,7 +44,6 @@ namespace WinPlus
 
         public static readonly Mod ClientTheme = All.First(m => m.Plugin == "ClientTheme");
 
-        // wibn-extension.zip: the same build as a browser extension, for Dorion (see SyncDorion).
         private static readonly string[] Files = { "patcher.js", "preload.js", "renderer.js", "renderer.css", "renderer.js.LEGAL.txt", "wibn-extension.zip" };
         private const string ReleaseUrl = "https://github.com/YosefY77/wibn/releases/download/discord-mod/";
         private static readonly string[] Clients = { "Discord", "DiscordPTB", "DiscordCanary" };
@@ -91,11 +90,11 @@ namespace WinPlus
 
         private static bool Injected => Clients.Any(c => Resources(c) is string r && IsOurLoader(Path.Combine(r, "app.asar")));
 
-        /// <summary>On in Discord, or in Dorion (the light Discord).</summary>
-        public static bool IsOn(Mod mod) => PluginEnabled(mod) && ((Injected && File.Exists(PatcherPath)) || Directory.Exists(DorionExtension));
+        /// <summary>On in Discord.</summary>
+        public static bool IsOn(Mod mod) => PluginEnabled(mod) && Injected && File.Exists(PatcherPath);
 
-        /// <summary>A Discord to add to: the regular one or Dorion.</summary>
-        public static bool AnyDiscord => DiscordInstalled || Dorion.Installed;
+        /// <summary>A Discord to add to.</summary>
+        public static bool AnyDiscord => DiscordInstalled;
 
         // ---- Vencord's settings.json -------------------------------------------------------------
 
@@ -139,7 +138,6 @@ namespace WinPlus
             var running = StopDiscord();
             try { SetValue("ClientTheme", "color", hex); }
             finally { StartDiscord(running); }
-            SyncDorion(restart: true);
         });
 
         // ---- Files ------------------------------------------------------------------------------
@@ -241,101 +239,8 @@ namespace WinPlus
             try
             {
                 if (File.Exists(PatcherPath)) await EnsureLatestAsync();
-                SyncDorion(restart: false);   // a newer build for Dorion too (it takes it on its next start)
             }
             catch { }
-        }
-
-        // ---- Dorion (the light Discord) ------------------------------------------------------------------
-        //
-        // Dorion is Discord in Windows' WebView2, so the desktop build can't go in it. But it loads every folder in
-        // its "extensions" folder as a browser extension, and Vencord comes as one too: the same build (with the same
-        // plugins) as an extension goes there. Vencord's extension keeps its settings in the page (localStorage), not
-        // in settings.json: a small script that runs just before it (wibn-settings.js) turns on there exactly what's
-        // on here, with ClientTheme's color. So whatever is added in Wibn is in Dorion too.
-
-        private static string DorionExtension => Path.Combine(Dorion.Dir, "extensions", "WibnVencord");
-
-        /// <summary>
-        /// Dorion gets the add-ons that are on (or loses them all when none is). restart: Dorion takes extensions only
-        /// as it starts, so an open one is opened again.
-        /// </summary>
-        public static void SyncDorion(bool restart)
-        {
-            try
-            {
-                if (!Dorion.Installed) return;
-                var on = All.Where(PluginEnabled).ToList();
-                bool running = restart && Dorion.Running;
-                if (running) Dorion.Stop();
-                try
-                {
-                    if (on.Count == 0)
-                    {
-                        if (Directory.Exists(DorionExtension)) Directory.Delete(DorionExtension, true);
-                        return;
-                    }
-                    if (!File.Exists(Path.Combine(LoaderDir, "wibn-extension.zip")) ||
-                        string.CompareOrdinal(Stamp(EmbeddedVersion), Stamp(InstalledVersion())) > 0)
-                        WriteEmbedded();
-
-                    // The extension itself, again only when the build changed (its version is kept next to it).
-                    string stampFile = Path.Combine(DorionExtension, "wibn-version.txt");
-                    string build = InstalledVersion() ?? EmbeddedVersion;
-                    if (!File.Exists(stampFile) || File.ReadAllText(stampFile).Trim() != build)
-                    {
-                        if (Directory.Exists(DorionExtension)) Directory.Delete(DorionExtension, true);
-                        System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(LoaderDir, "wibn-extension.zip"), DorionExtension);
-                        // wibn-settings.js runs right before Vencord, in the page.
-                        string manifestPath = Path.Combine(DorionExtension, "manifest.json");
-                        var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
-                        foreach (var cs in manifest["content_scripts"]!.AsArray())
-                        {
-                            var js = cs!["js"]!.AsArray();
-                            if (js.Any(x => x?.GetValue<string>() == "dist/Vencord.js")) js.Insert(0, "wibn-settings.js");
-                        }
-                        manifest["name"] = "Wibn add-ons";
-                        File.WriteAllText(manifestPath, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                        File.WriteAllText(stampFile, build);
-                    }
-
-                    // What's on here, on there too (and what's off, off).
-                    var plugins = new JsonObject();
-                    foreach (var m in All)
-                    {
-                        bool isOn = on.Contains(m);
-                        var p = new JsonObject { [m.Setting] = isOn };
-                        if (m.Setting != "enabled") p["enabled"] = true;   // a plugin Vencord always runs: only its switch
-                        if (m == ClientTheme) p["color"] = ThemeColor();
-                        plugins[m.Plugin] = p;
-                    }
-                    string wanted = plugins.ToJsonString();
-                    string script = """
-                        (() => { try {
-                          const want = WANT;
-                          const s = JSON.parse(localStorage.getItem("VencordSettings") || "{}");
-                          s.plugins = s.plugins || {};
-                          for (const [k, v] of Object.entries(want)) s.plugins[k] = Object.assign(s.plugins[k] || {}, v);
-                          localStorage.setItem("VencordSettings", JSON.stringify(s));
-                        } catch (e) { console.error("[Wibn] add-on settings", e); } })();
-                        """.Replace("WANT", wanted);
-                    File.WriteAllText(Path.Combine(DorionExtension, "wibn-settings.js"), script, new UTF8Encoding(false));
-
-                    // Dorion can load the official Vencord itself (its settings → Client Mods): two Vencords would clash.
-                    string cfgPath = Path.Combine(Dorion.Dir, "config.json");
-                    if (File.Exists(cfgPath) && JsonNode.Parse(File.ReadAllText(cfgPath)) is JsonObject cfg && cfg["client_mods"] is JsonArray mods)
-                    {
-                        var keep = mods.Select(x => x?.GetValue<string>()).Where(x => x is not ("Vencord" or "Equicord")).ToList();
-                        if (keep.Count != mods.Count)
-                        {
-                            cfg["client_mods"] = new JsonArray(keep.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
-                            File.WriteAllText(cfgPath, cfg.ToJsonString(), new UTF8Encoding(false));
-                        }
-                    }
-                }
-                finally { if (running) Dorion.Open(); }
-            }
-            catch (Exception ex) { CrashLog.Write("dorion add-ons", ex); }
         }
 
         /// <summary>A minimal asar: index.js that loads our patcher.js, and a package.json.</summary>
@@ -442,7 +347,7 @@ namespace WinPlus
         public static async Task InstallAsync(Mod mod, Action<string>? status = null)
         {
             var clients = Clients.Where(c => Resources(c) != null).ToList();
-            if (clients.Count == 0 && !Dorion.Installed) throw new InvalidOperationException(Lang.T("ديسكورد مو مثبت على الجهاز."));
+            if (clients.Count == 0) throw new InvalidOperationException(Lang.T("ديسكورد مو مثبت على الجهاز."));
             status?.Invoke(Lang.T("أتأكد إن Vencord آخر نسخة…"));
             bool updated = await EnsureLatestAsync();
             if (!File.Exists(PatcherPath)) WriteEmbedded();
@@ -456,7 +361,6 @@ namespace WinPlus
                     foreach (var c in clients) Inject(c, Resources(c)!);
                 }
                 finally { StartDiscord(running); }
-                SyncDorion(restart: true);   // the light Discord gets it too
             });
         }
 
@@ -472,7 +376,6 @@ namespace WinPlus
                         if (Resources(c) is string res) Restore(c, res);
             }
             finally { StartDiscord(running); }
-            SyncDorion(restart: true);
         });
     }
 }

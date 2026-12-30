@@ -1,4 +1,4 @@
-<Application x:Class="WinPlus.App"
+﻿<Application x:Class="WinPlus.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
@@ -37,7 +37,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" CornerRadius="6" Padding="12,8" Margin="0,1" Background="Transparent">
+                        <Border x:Name="Bd" CornerRadius="8" Padding="12,8" Margin="0,1" Background="Transparent">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -47,8 +47,8 @@
                                 <!-- selection pill -->
                                 <Border x:Name="Pill" Width="3" Height="16" CornerRadius="2" Margin="-8,0,8,0"
                                         Background="{StaticResource Accent}" Visibility="Hidden"/>
-                                <TextBlock Grid.Column="1" Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}"
-                                           FontSize="16" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <TextBlock x:Name="Glyph" Grid.Column="1" Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}"
+                                           FontSize="16" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="#B5B8BF"/>
                                 <ContentPresenter Grid.Column="2" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
@@ -57,8 +57,9 @@
                                 <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#1FFFFFFF"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#264C8DFF"/>
                                 <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource Accent}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -87,7 +88,8 @@
         <Style x:Key="Section" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource Fg}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="2,20,0,8"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Margin" Value="2,22,0,10"/>
         </Style>
 
         <!-- One settings row (icon, title, description | control) -->
@@ -95,25 +97,26 @@
             <Setter Property="Background" Value="{StaticResource RowBg}"/>
             <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="16,14"/>
-            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="18,15"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
         </Style>
         <Style x:Key="RowIcon" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
             <Setter Property="FontSize" Value="18"/>
-            <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+            <Setter Property="Foreground" Value="#8DB4FF"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="0,0,16,0"/>
         </Style>
         <Style x:Key="RowTitle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
         </Style>
         <Style x:Key="RowDesc" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
         </Style>
 
         <!-- Windows 11 style toggle switch (a CheckBox) -->
@@ -219,7 +222,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="7" Padding="{TemplateBinding Padding}"
+                        <Border x:Name="Bd" CornerRadius="8" Padding="{TemplateBinding Padding}"
                                 Background="{TemplateBinding Background}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
