@@ -123,6 +123,8 @@ namespace WinPlus
             };
             SmoothScroll.Attach(_pinScroll);
             _pinScroll.SizeChanged += (_, _) => FitPins();
+            // A scrollbar coming or going (more than three rows) changes the room for the tiles.
+            _pinScroll.ScrollChanged += (_, e) => { if (e.ViewportWidthChange != 0) FitPins(); };
             var pinsPart = new StackPanel();
             pinsPart.Children.Add(pinsTitle);
             pinsPart.Children.Add(_pinsEmpty);
@@ -402,10 +404,14 @@ namespace WinPlus
             FitPins();
         }
 
-        /// <summary>Six to a row; three rows show, more scroll.</summary>
+        /// <summary>
+        /// Six to a row; three rows show, more scroll. The room is what's left beside the scrollbar (it shows with more
+        /// than three rows): measured on the whole width, six didn't fit once it came, so five went to a row and a
+        /// tile's width stayed empty at the side.
+        /// </summary>
         private void FitPins()
         {
-            double room = _pinScroll.ActualWidth;
+            double room = _pinScroll.ViewportWidth > 0 ? _pinScroll.ViewportWidth : _pinScroll.ActualWidth;
             if (room < 100) room = Width - 8 - 28;
             _pinWidth = Math.Floor(room / Columns);
             _pins.ItemWidth = _pinWidth;

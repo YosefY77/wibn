@@ -1151,7 +1151,8 @@ namespace WinPlus
             ((Shape)_mark).Fill = attention ? _look.Attention : active ? _look.Accent : _look.Muted;
             if (!_look.Mac) _mark.Width = active ? 16 : 6;
             if (!_look.Mac) _back.Background = IsMouseOver ? _look.Hover : active ? _look.Active : Brushes.Transparent;
-            ToolTip = App.Windows.Count > 1 ? $"{App.Name} ({App.Windows.Count})" : App.Name;
+            // Open: no name on the icon, the previews show it with each window. Pinned and closed (no previews): its name.
+            ToolTip = running ? null : App.Name;
         }
 
         // ---- Moving while being dragged / making room ------------------------------------------------------

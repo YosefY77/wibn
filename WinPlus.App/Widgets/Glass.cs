@@ -111,8 +111,11 @@ namespace WinPlus
     /// </summary>
     internal sealed class Backdrop
     {
-        /// <summary>A rounded box in the window, in DIP.</summary>
-        public readonly record struct Shape(Rect Box, double Radius);
+        /// <summary>
+        /// A rounded box in the window, in DIP. With <paramref name="Hollow"/>: the box less a circle around that point
+        /// (as wide as the box): the inside of a curve, as the island's two "ears" where it meets the screen's edge.
+        /// </summary>
+        public readonly record struct Shape(Rect Box, double Radius, Point? Hollow = null);
 
         private readonly Window _front;
         private readonly Func<IEnumerable<Shape?>> _shapes;
@@ -121,6 +124,7 @@ namespace WinPlus
         private Windows.UI.Composition.Desktop.DesktopWindowTarget? _target;
         private Windows.UI.Composition.ContainerVisual? _root;
         private readonly List<(Windows.UI.Composition.SpriteVisual sprite, Windows.UI.Composition.CompositionRoundedRectangleGeometry geometry)> _boxes = new();
+        private readonly List<(Windows.UI.Composition.SpriteVisual sprite, Windows.UI.Composition.CompositionRadialGradientBrush cut)> _hollows = new();
         private string _last = "";
 
         /// <summary>A blur behind <paramref name="front"/> where <paramref name="shapes"/> are, if blur is on (else none).</summary>
@@ -218,13 +222,17 @@ namespace WinPlus
             if (_root == null || PresentationSource.FromVisual(_front) is not { CompositionTarget: { } ct }) return;
             var m = ct.TransformToDevice;
             var now = new List<(Rect box, double radius)>();
+            var hollow = new List<(Rect box, Point center)>();
             foreach (var shape in _shapes())
                 if (shape is { } s)
                 {
                     var b = s.Box;
-                    now.Add((new Rect(b.X * m.M11, b.Y * m.M22, b.Width * m.M11, b.Height * m.M22), s.Radius * m.M11));
+                    var px = new Rect(b.X * m.M11, b.Y * m.M22, b.Width * m.M11, b.Height * m.M22);
+                    if (s.Hollow is Point c) hollow.Add((px, new Point(c.X * m.M11, c.Y * m.M22)));
+                    else now.Add((px, s.Radius * m.M11));
                 }
-            var key = string.Join(";", now.ConvertAll(x => $"{x.box.X:0.#},{x.box.Y:0.#},{x.box.Width:0.#},{x.box.Height:0.#},{x.radius:0.#}"));
+            var key = string.Join(";", now.ConvertAll(x => $"{x.box.X:0.#},{x.box.Y:0.#},{x.box.Width:0.#},{x.box.Height:0.#},{x.radius:0.#}"))
+                      + "|" + string.Join(";", hollow.ConvertAll(x => $"{x.box.X:0.#},{x.box.Y:0.#},{x.box.Width:0.#},{x.box.Height:0.#},{x.center.X:0.#},{x.center.Y:0.#}"));
             if (key == _last) return;
             _last = key;
             var compositor = Composition.Compositor;
@@ -247,6 +255,56 @@ namespace WinPlus
                 sprite.Size = new System.Numerics.Vector2((float)box.Width, (float)box.Height);
                 geometry.Size = sprite.Size;
                 geometry.CornerRadius = new System.Numerics.Vector2((float)radius, (float)radius);
+            }
+            UpdateHollows(compositor, hollow);
+        }
+
+        private bool _noHollows;   // the composition couldn't make them (logged once): the plain boxes still blur
+
+        /// <summary>
+        /// The inside of a curve: the blur masked by a round gradient, clear inside the circle and solid outside it (with
+        /// a one-pixel soft edge), so it ends exactly on the curve. Rounded boxes can't make that shape.
+        /// </summary>
+        private void UpdateHollows(Windows.UI.Composition.Compositor compositor, List<(Rect box, Point center)> hollow)
+        {
+            if (_noHollows || _root == null) return;
+            try
+            {
+                while (_hollows.Count < hollow.Count)
+                {
+                    var cut = compositor.CreateRadialGradientBrush();
+                    cut.MappingMode = Windows.UI.Composition.CompositionMappingMode.Absolute;
+                    cut.ExtendMode = Windows.UI.Composition.CompositionGradientExtendMode.Clamp;
+                    var mask = compositor.CreateMaskBrush();
+                    mask.Source = Composition.BlurBrush(compositor);
+                    mask.Mask = cut;
+                    var sprite = compositor.CreateSpriteVisual();
+                    sprite.Brush = mask;
+                    _root.Children.InsertAtTop(sprite);
+                    _hollows.Add((sprite, cut));
+                }
+                for (int i = 0; i < _hollows.Count; i++)
+                {
+                    var (sprite, cut) = _hollows[i];
+                    if (i >= hollow.Count) { sprite.IsVisible = false; continue; }
+                    var (box, center) = hollow[i];
+                    float r = (float)box.Width;
+                    sprite.IsVisible = true;
+                    sprite.Offset = new System.Numerics.Vector3((float)box.X, (float)box.Y, 0);
+                    sprite.Size = new System.Numerics.Vector2((float)box.Width, (float)box.Height);
+                    cut.EllipseCenter = new System.Numerics.Vector2((float)(center.X - box.X), (float)(center.Y - box.Y));
+                    cut.EllipseRadius = new System.Numerics.Vector2(r, r);
+                    float edge = r <= 1 ? 0 : Math.Max(0, 1 - 1.2f / r);   // the last pixel inside the circle fades, for a smooth curve
+                    cut.ColorStops.Clear();
+                    cut.ColorStops.Add(compositor.CreateColorGradientStop(0, new Windows.UI.Color { A = 0, R = 255, G = 255, B = 255 }));
+                    cut.ColorStops.Add(compositor.CreateColorGradientStop(edge, new Windows.UI.Color { A = 0, R = 255, G = 255, B = 255 }));
+                    cut.ColorStops.Add(compositor.CreateColorGradientStop(1, new Windows.UI.Color { A = 255, R = 255, G = 255, B = 255 }));
+                }
+            }
+            catch (Exception ex)
+            {
+                _noHollows = true;
+                CrashLog.Write("backdrop curve", ex);
             }
         }
 

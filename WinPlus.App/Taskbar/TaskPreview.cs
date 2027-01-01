@@ -340,6 +340,25 @@ namespace WinPlus
     internal sealed class GhostWindow : Window
     {
         private IntPtr _hwnd, _thumb;
+        private int _w, _h, _shown;   // _shown: which showing this is (a fade-out finishing late leaves a newer one alone)
+        private const byte See = 0x90;   // how see-through the ghost is at most
+
+        /// <summary>0 (gone) to 1 (fully there): the window's picture and its outline fade in and out together, smoothly.</summary>
+        private static readonly DependencyProperty FadeProperty = DependencyProperty.Register("Fade", typeof(double), typeof(GhostWindow),
+            new PropertyMetadata(0.0, (d, e) => ((GhostWindow)d).OnFade((double)e.NewValue)));
+
+        private void OnFade(double f)
+        {
+            if (Content is UIElement c) c.Opacity = f;
+            if (_thumb == IntPtr.Zero) return;
+            var props = new PreviewWindow.DWM_THUMBNAIL_PROPERTIES
+            {
+                dwFlags = 0x1 | 0x4 /* OPACITY */ | 0x8 | 0x10,
+                rcDestination = new PreviewWindow.RECT { Left = 0, Top = 0, Right = _w, Bottom = _h },
+                opacity = (byte)Math.Round(See * Math.Clamp(f, 0, 1)), fVisible = 1, fSourceClientAreaOnly = 0,
+            };
+            DwmUpdateThumbnailProperties(_thumb, ref props);
+        }
 
         public GhostWindow()
         {
@@ -356,6 +375,7 @@ namespace WinPlus
             {
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(2),
                 CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF)),
+                Opacity = 0,   // faded in when shown
             };
             SourceInitialized += (_, _) =>
             {
@@ -372,7 +392,7 @@ namespace WinPlus
 
         public void ShowFor(IntPtr window)
         {
-            HideIt();
+            Gone();
             // Where it is (Windows 11's visible bounds, without the invisible resize border), or where it goes back to.
             RECT r;
             if (IsIconic(window))
@@ -387,17 +407,32 @@ namespace WinPlus
             if (!IsVisible) Show();
             SetWindowPos(_hwnd, new IntPtr(-1), r.Left, r.Top, w, h, 0x0010 /* NOACTIVATE */);
             if (DwmRegisterThumbnail(_hwnd, window, out _thumb) != 0) { _thumb = IntPtr.Zero; return; }
-            var props = new PreviewWindow.DWM_THUMBNAIL_PROPERTIES
-            {
-                dwFlags = 0x1 | 0x4 /* OPACITY */ | 0x8 | 0x10,
-                rcDestination = new PreviewWindow.RECT { Left = 0, Top = 0, Right = w, Bottom = h },
-                opacity = 0x90, fVisible = 1, fSourceClientAreaOnly = 0,
-            };
-            DwmUpdateThumbnailProperties(_thumb, ref props);
+            _w = w; _h = h;
+            _shown++;
+            // Fades in (at once with Windows' animations off).
+            var time = TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 260 : 0);
+            BeginAnimation(FadeProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, time)
+                { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
         }
 
+        /// <summary>Fades out, then goes.</summary>
         public void HideIt()
         {
+            if (!IsVisible || _thumb == IntPtr.Zero) { Gone(); return; }
+            int shown = _shown;
+            var time = TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 180 : 0);
+            var fade = new System.Windows.Media.Animation.DoubleAnimation(0, time)
+                { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseIn } };
+            fade.Completed += (_, _) => { if (shown == _shown) Gone(); };
+            BeginAnimation(FadeProperty, fade);
+        }
+
+        /// <summary>Gone at once (its picture let go).</summary>
+        private void Gone()
+        {
+            _shown++;
+            BeginAnimation(FadeProperty, null);
+            SetValue(FadeProperty, 0.0);
             if (_thumb != IntPtr.Zero) { DwmUnregisterThumbnail(_thumb); _thumb = IntPtr.Zero; }
             if (IsVisible) Hide();
         }

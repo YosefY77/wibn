@@ -154,13 +154,13 @@ namespace WinPlus
             {
                 c.BeginFigure(new Point(x0 - f, 0), true, true);
                 c.LineTo(new Point(x1 + f, 0), false, false);
-                c.QuadraticBezierTo(new Point(x1, 0), new Point(x1, f), true, true);          // the soft curve into the edge
+                c.ArcTo(new Point(x1, f), new Size(f, f), 0, false, SweepDirection.Counterclockwise, true, true);   // the curve into the edge (a quarter circle: the blur behind matches it)
                 c.LineTo(new Point(x1, h - r), true, true);
                 c.QuadraticBezierTo(new Point(x1, h), new Point(x1 - r, h), true, true);      // round bottom corner
                 c.LineTo(new Point(x0 + r, h), true, true);
                 c.QuadraticBezierTo(new Point(x0, h), new Point(x0, h - r), true, true);
                 c.LineTo(new Point(x0, f), true, true);
-                c.QuadraticBezierTo(new Point(x0, 0), new Point(x0 - f, 0), true, true);
+                c.ArcTo(new Point(x0 - f, 0), new Size(f, f), 0, false, SweepDirection.Counterclockwise, true, true);
             }
             g.Freeze();
             return g;
@@ -229,10 +229,20 @@ namespace WinPlus
             _shape.ShapeChanged += FitContent;
             var backdrop = Backdrop.For(this, () =>
             {
-                // Its body, with the top corners past the screen's edge (so only the bottom ones are round).
+                // Its body, with the top corners past the screen's edge (so only the bottom ones are round), and its two
+                // ears: the curves into the screen's edge at its top corners. Without them the ears had the color with
+                // nothing blurred behind, a different shade from the body.
                 var body = _shape.Body;
-                double r = Math.Min(_shape.Corner, Math.Min(body.Width, body.Height) / 2);
-                return new[] { Backdrop.Box(_shape, new Rect(body.X, body.Y - r, body.Width, body.Height + r), r) };
+                double r = Math.Min(_shape.Corner, Math.Min(body.Width, body.Height) / 2), f = _shape.Fillet;
+                var main = Backdrop.Box(_shape, new Rect(body.X, body.Y - r, body.Width, body.Height + r), r);
+                var left = Backdrop.Box(_shape, new Rect(body.Left - f, body.Top, f, f), 0);
+                var right = Backdrop.Box(_shape, new Rect(body.Right, body.Top, f, f), 0);
+                Backdrop.Shape? Ear(Backdrop.Shape? box, Point center)
+                {
+                    if (box is not { } b || Window.GetWindow(_shape) is not Window w) return null;
+                    try { return b with { Hollow = _shape.TransformToAncestor(w).Transform(center) }; } catch { return null; }
+                }
+                return new[] { main, Ear(left, new Point(body.Left - f, body.Top + f)), Ear(right, new Point(body.Right + f, body.Top + f)) };
             });   // Windows' blur behind it (if it's on)
             if (backdrop != null) _shape.ShapeChanged += backdrop.Update;   // its shape animates without a layout
             _shape.SizeChanged += (_, _) => FitContent();

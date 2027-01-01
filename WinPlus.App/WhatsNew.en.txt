@@ -1,6 +1,1 @@
 # What's new, one line per change (English). Lines starting with # are skipped.
-- New: keep the mouse on an icon in Wibn's taskbar for a second to see the app's windows, small and live, each with a close button. A second on one shows it, see-through, where it is
-- The desktop tab is back: move the mouse to the left edge above the taskbar, or press Ctrl+Alt+D, to see everything on your desktop, in the widgets' color and transparency
-- The Start button on Wibn's taskbar has a new icon that moves as the Start menu opens and closes
-- The Start menu has the widgets' color, transparency and blur, and app names are no longer cut off
-- Wibn's taskbar and Start menu take the apps you pin in Windows, even after Wibn started
