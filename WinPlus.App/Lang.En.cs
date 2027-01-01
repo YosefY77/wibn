@@ -2216,6 +2216,9 @@ namespace WinPlus
             ["نفس سؤال أول مرة: قيمر، الشكل، أدوات، تنظيف. يشغّل لك المزايا اللي تناسبك."] = "The first-time question again: gamer, looks, tools, cleaning. It turns on the features that suit you.",
             ["لون الويدجتس والجزيرة وقائمة ابدأ"] = "Color of the widgets, island and Start menu",
             ["لون واحد للويدجتس والجزيرة العائمة وقائمة ابدأ حقت Wibn، يتغير فيهم كلهم مع بعض"] = "One color for the widgets, the floating island and Wibn's Start menu; it changes in all of them together",
+            ["الأيقونة الافتراضية"] = "Default icon",
+            ["لسان سطح المكتب"] = "Desktop tab",
+            ["وصّل الماوس لطرف الشاشة اليسار فوق التاسك بار ويطلع لسان، اضغطه وتشوف كل ملفات سطح المكتب. أو {0} من أي مكان"] = "Move the mouse to the left edge of the screen above the taskbar and a tab comes out; click it to see everything on your desktop. Or {0} from anywhere",
         };
     }
 }

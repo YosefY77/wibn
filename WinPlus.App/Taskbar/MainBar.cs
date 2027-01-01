@@ -209,6 +209,8 @@ namespace WinPlus
                 TaskbarApps.Changed -= OnAppsChanged;
                 TaskbarApps.WindowUpdated -= RefreshButtons;
                 TaskbarHost.ForegroundChanged -= RefreshButtons;
+                TaskbarHost.StartChanged -= OnStartChanged;
+                TaskPreview.Close();   // its icons are gone
                 CompositionTarget.Rendering -= OnMagnifyFrame;
                 _clockTimer.Stop();
                 DetachTray();
@@ -422,14 +424,21 @@ namespace WinPlus
 
         private FrameworkElement StartButton()
         {
-            // The picture chosen in the taskbar's settings, or Wibn's logo.
-            var glyph = new Image
+            // The picture chosen in the taskbar's settings, or the Start button's own icon (which moves with the menu).
+            FrameworkElement glyph;
+            if (StartPicture() is { } picture)
             {
-                Source = StartPicture(),
-                Width = _look.Icon, Height = _look.Icon, Stretch = Stretch.Uniform,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            };
-            RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.HighQuality);
+                var image = new Image
+                {
+                    Source = picture, Width = _look.Icon, Height = _look.Icon, Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                image.RenderTransformOrigin = new Point(0.5, 0.5);
+                image.RenderTransform = _iconPress;   // the small bounce with the menu
+                glyph = image;
+            }
+            else glyph = StartIcon();
             var button = HoverBox(glyph, _look.Slot);
             button.ToolTip = Lang.T("ابدأ");
             button.MouseLeftButtonUp += (_, _) =>
@@ -437,10 +446,75 @@ namespace WinPlus
                 if (StartMenu.Running) StartMenu.Toggle();   // Wibn's Start menu, if it's on
                 else PressKeys(VK_LWIN);                       // else Windows' own
             };
+            TaskbarHost.StartChanged += OnStartChanged;
             return button;
         }
 
-        private static ImageSource StartPicture()
+        // ---- The Start button's own icon: a rounded square with an arrow up. With a Start menu open (Wibn's or
+        // Windows') on this bar's screen, the square fills white and the arrow turns down (it closes it); closed,
+        // back as it was. Drawn, not a picture: sharp at any size. A chosen picture only gives a small bounce.
+
+        private Border? _iconBox;
+        private System.Windows.Shapes.Path? _iconArrow;
+        private readonly RotateTransform _iconTurn = new();
+        private readonly ScaleTransform _iconPress = new(1, 1);
+        private readonly SolidColorBrush _iconFill = new(Colors.Transparent), _iconInk = new(Colors.White);
+        private bool _startShown;
+
+        private FrameworkElement StartIcon()
+        {
+            _iconArrow = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M 9,17.5 L 15,11.5 L 21,17.5"),
+                Stroke = _iconInk, StrokeThickness = 2.6,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _iconTurn,
+                Width = 30, Height = 30,
+            };
+            _iconBox = new Border
+            {
+                Width = 30, Height = 30, CornerRadius = new CornerRadius(8.5),
+                BorderBrush = Brushes.White, BorderThickness = new Thickness(2.2), Background = _iconFill,
+            };
+            var grid = new Grid { Width = 30, Height = 30 };
+            grid.Children.Add(_iconBox);
+            grid.Children.Add(_iconArrow);
+            return new Viewbox
+            {
+                Child = grid, Width = _look.Icon * 1.0, Height = _look.Icon * 1.0,   // as big as the apps' icons
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _iconPress,
+            };
+        }
+
+        /// <summary>A Start menu opened on a screen, or closed (zero): the icon follows, for this bar's screen.</summary>
+        private void OnStartChanged(IntPtr screen)
+        {
+            bool open = screen != IntPtr.Zero && screen == Monitor;
+            if (open == _startShown) return;
+            _startShown = open;
+            bool animate = SystemParameters.ClientAreaAnimation;
+            var time = TimeSpan.FromMilliseconds(animate ? 280 : 0);
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut };
+            if (_iconBox != null)
+            {
+                // Open: filled white, the arrow dark and turned down. Closed: an outline, the arrow white and up.
+                _iconFill.BeginAnimation(SolidColorBrush.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(open ? Colors.White : Colors.Transparent, time) { EasingFunction = ease });
+                _iconInk.BeginAnimation(SolidColorBrush.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(open ? Color.FromRgb(0x0B, 0x0B, 0x0D) : Colors.White, time) { EasingFunction = ease });
+                _iconTurn.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(open ? 180 : 0, time) { EasingFunction = ease });
+            }
+            if (!animate) return;
+            // A small press: a little smaller, then back (the same for a chosen picture).
+            var press = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames();
+            press.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(0.86, System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(110))));
+            press.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(1, System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(300)))
+                { EasingFunction = new System.Windows.Media.Animation.BackEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut, Amplitude = 0.5 } });
+            _iconPress.BeginAnimation(ScaleTransform.ScaleXProperty, press);
+            _iconPress.BeginAnimation(ScaleTransform.ScaleYProperty, press);
+        }
+
+        /// <summary>The picture chosen for the Start button, or null (its own icon then).</summary>
+        private static ImageSource? StartPicture()
         {
             string path = TaskbarSettings.StartIcon;
             if (path.Length > 0 && System.IO.File.Exists(path))
@@ -451,6 +525,7 @@ namespace WinPlus
                     image.BeginInit();
                     image.UriSource = new Uri(path);
                     image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;   // the file isn't kept open
+                    image.CreateOptions = System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreImageCache;   // a new picture in the same file shows
                     image.DecodePixelWidth = 96;
                     image.EndInit();
                     image.Freeze();
@@ -458,7 +533,7 @@ namespace WinPlus
                 }
                 catch (Exception ex) { CrashLog.Write("taskbar start icon", ex); }
             }
-            return new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/logo.png"));
+            return null;
         }
 
         /// <summary>A square with a light background under the mouse (the Windows look for buttons).</summary>
@@ -983,6 +1058,8 @@ namespace WinPlus
         private readonly ScaleTransform _scale = new(1, 1);
         private readonly TranslateTransform _shift = new();
         private readonly ContextMenu _menu = new();
+        // A second on the icon: its windows' previews (TaskPreview). Once, restarted each time the mouse comes.
+        private readonly System.Windows.Threading.DispatcherTimer _hoverSoon = new() { Interval = TimeSpan.FromSeconds(1) };
 
         public double Grow { get; private set; } = 1;
 
@@ -1026,12 +1103,25 @@ namespace WinPlus
             Children.Add(_mark);
 
             SetIcon();
-            MouseEnter += (_, _) => { if (!look.Mac) _back.Background = look.Hover; };
-            MouseLeave += (_, _) => Refresh(TaskbarHost.Foreground);
+            _hoverSoon.Tick += (_, _) => { _hoverSoon.Stop(); if (IsMouseOver && App.Running) TaskPreview.Open(this); };
+            MouseEnter += (_, _) =>
+            {
+                if (!look.Mac) _back.Background = look.Hover;
+                TaskPreview.Entered(this);   // previews open for another icon: they move here at once
+                if (App.Running && !TaskPreview.IsOpenFor(this)) _hoverSoon.Start();
+            };
+            MouseLeave += (_, _) =>
+            {
+                _hoverSoon.Stop();
+                TaskPreview.Left();
+                Refresh(TaskbarHost.Foreground);
+            };
             MouseUp += OnMouseUp;
             MouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
+                _hoverSoon.Stop();
+                TaskPreview.Close();
                 FillMenu();
                 _menu.PlacementTarget = this;
                 GlassMenu.OpenMenu(_menu);
@@ -1112,6 +1202,8 @@ namespace WinPlus
 
         private void OnMouseUp(object sender, MouseButtonEventArgs e)
         {
+            _hoverSoon.Stop();
+            TaskPreview.Close();   // a click does what it does; the previews go
             if (e.ChangedButton == MouseButton.Middle || (e.ChangedButton == MouseButton.Left && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)))
             {
                 App.Launch();   // another window

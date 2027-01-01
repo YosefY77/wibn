@@ -187,6 +187,7 @@ namespace WinPlus
         {
             "Language", @"Hotkeys\List", @"Wallpapers\List", @"Wallpapers\Current", @"Sidebar\Favorites",
             @"StartMenu\Pins", @"StartMenu\PinsSet", @"StartMenu\TaskExe", @"Phone\Port", @"TaskbarScroll\AutoHideActive",
+            @"WibnTaskbar\StartIcon",   // the Start button's picture you chose
         };
 
         private static bool KeptOnReset(string path, string name) =>

@@ -81,11 +81,20 @@ namespace WinPlus
                 () => TaskbarSettings.ShowStart, v => TaskbarSettings.ShowStart = v));
             // ---- The Start button's picture
             var pick = new Button { Style = St("FlatButton"), Content = Lang.T("اختر صورة"), Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 8, 0) };
-            var reset = new Button { Style = St("FlatButton"), Content = Lang.T("شعار Wibn"), Padding = new Thickness(14, 5, 14, 5) };
+            var reset = new Button { Style = St("FlatButton"), Content = Lang.T("الأيقونة الافتراضية"), Padding = new Thickness(14, 5, 14, 5) };
             pick.Click += (_, _) =>
             {
                 var dialog = new Microsoft.Win32.OpenFileDialog { Filter = Lang.T("صور") + "|*.png;*.ico;*.jpg;*.jpeg;*.bmp" };
-                if (dialog.ShowDialog() == true) TaskbarSettings.StartIcon = dialog.FileName;
+                if (dialog.ShowDialog() != true) return;
+                // Wibn keeps its own copy: the picture stays even if the one chosen is moved or deleted.
+                string copy = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinPlus", "start-icon.png");
+                try
+                {
+                    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(copy)!);
+                    System.IO.File.Copy(dialog.FileName, copy, true);
+                    TaskbarSettings.StartIcon = copy;
+                }
+                catch (Exception ex) { CrashLog.Write("start icon copy", ex); TaskbarSettings.StartIcon = dialog.FileName; }
             };
             reset.Click += (_, _) => TaskbarSettings.StartIcon = "";
             var startRow = new StackPanel { Orientation = Orientation.Horizontal };

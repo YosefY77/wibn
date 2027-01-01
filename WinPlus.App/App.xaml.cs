@@ -249,6 +249,7 @@ namespace WinPlus
             TaskbarHost.Apply();     // Wibn's taskbar, if chosen (or Windows' put back if Wibn closed with it on)
             DeskWidgets.Apply();     // the desktop widgets (after the taskbar: their grid stays above it)
             Island.Apply();          // the floating island at the top of the screen
+            DesktopCorner.Apply();   // the desktop's tab on the left edge (with the widgets' feature)
             if (starting) BootProbe.Mark("  Start menu");
             MemoryTrim.StartIdle();
             if (Features.IsOn("discord")) DiscordTrim.Apply();   // Discord's memory it doesn't use, while it's not in front  // memory nothing uses goes back to Windows now and then
@@ -364,6 +365,7 @@ namespace WinPlus
             ScreenCapture.Init(_messageWindow);    // the screen capture shortcuts
             Wallpapers.Init(_messageWindow);       // the wallpapers' shortcut
             DateConvert.Init(_messageWindow);      // a date's shortcut: Hijri <-> Gregorian (Ctrl+Alt+H)
+            DesktopCorner.Init(_messageWindow);    // the desktop panel's shortcut (Ctrl+Alt+D)
         }
 
         /// <summary>Opens Wibn on a page (by its side-menu key, e.g. "video").</summary>

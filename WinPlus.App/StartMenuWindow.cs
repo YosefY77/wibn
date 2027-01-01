@@ -204,7 +204,7 @@ namespace WinPlus
             _host.Children.Add(_card);
             Content = _host;
             // Windows' blur behind the card, as behind the widgets, the taskbar and the island (if it's on).
-            Backdrop.For(this, () => new[] { Backdrop.Box(_card, 16) });
+            Backdrop.For(this, () => new[] { Backdrop.Box(_card, 16) })?.Watch(_slide);   // following its slide
 
             // Right-click on an empty spot: its settings.
             _card.MouseRightButtonUp += (_, e) =>

@@ -21,6 +21,12 @@ namespace WinPlus
             Children.Add(Row(on, "\uE8A9", Lang.T("ويدجتس سطح المكتب"),
                 Lang.T("ويدجتس على سطح المكتب تحت النوافذ. اسحب الويدجت عشان تنقله، واسحب زاويتها تحت عشان تكبّرها أو تصغّرها، وكليك يمين لخياراتها")));
 
+            // The desktop's tab: out of the left edge, right above the taskbar, where the desktop shows.
+            var tab = new CheckBox { Style = St("Switch"), IsChecked = DesktopCorner.Enabled };
+            tab.Click += (_, _) => DesktopCorner.Enabled = tab.IsChecked == true;
+            Children.Add(Row(tab, "\uE8A1", Lang.T("لسان سطح المكتب"),
+                Lang.F("وصّل الماوس لطرف الشاشة اليسار فوق التاسك بار ويطلع لسان، اضغطه وتشوف كل ملفات سطح المكتب. أو {0} من أي مكان", DesktopCorner.HotkeyText)));
+
             // The one color of the widgets and the island (the island's own page has its switch).
             var color = new ComboBox { Width = 170, VerticalAlignment = VerticalAlignment.Center };
             var presets = WidgetTheme.Presets;

@@ -327,6 +327,21 @@ namespace WinPlus
 
         private static string MakePin(string aumid, string exe) => aumid + "|" + exe;
 
+        /// <summary>A program, or a shortcut to one (the desktop panel's "pin to the taskbar"): pinned unless it already is.</summary>
+        public static void PinFile(string path)
+        {
+            string aumid = "", exe = path;
+            if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) (exe, aumid) = ShortcutInfo.Read(path);
+            if (exe.Length == 0 && aumid.Length == 0) return;
+            if (exe.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return;   // a shortcut to a shortcut: not a program
+            string pin = MakePin(aumid, exe);
+            var pins = TaskbarSettings.Pins;
+            if (pins.Any(p => SamePin(p, pin))) return;
+            pins.Add(pin);
+            TaskbarSettings.Pins = pins;
+            Rebuild();
+        }
+
         public static void PinApp(TaskbarApp app)
         {
             if (app.Pin != null) return;

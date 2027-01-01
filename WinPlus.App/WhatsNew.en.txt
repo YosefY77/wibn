@@ -1,13 +1,6 @@
-﻿# What's new, one line per change (English). Lines starting with # are skipped.
-- A whole new look: an elegant black window with its own title bar, and a simpler side menu in four groups (Look, PC, Files & media, Tools)
-- New: the floating island at the top of the screen: the player, sound, prayer times, downloads, clipboard, shelf, a quick note, weather, timer and alarm, and Discord notifications and calls
-- New: Wibn's taskbar in Windows or Mac style, and desktop widgets, in matte black with the transparency and blur you choose
-- New: the first time you open Wibn it asks what you want from it (gamer, looks, tools, cleaning) and turns on what fits. Ask again from "Customize features" in General settings
-- The Home page shows how your PC is doing (disk, RAM, Recycle Bin, last clean-up) and the tools you use most
-- Simpler: "Clean up" puts temp files and the Recycle Bin on one page, and "Storage" and "File tool" are pages with tabs
-- "Find a file" is now a quick window, from Home or a shortcut you set in Keyboard shortcuts
-- Wibn's taskbar and Start menu take the apps you pinned in Windows
-- Pick the app's color from a color wheel in General settings
-- Saving your settings to a file leaves out your personal things (wallpapers, appointments, city)
-- Removed "ZIP file", and the "App volumes" page (sound is in the island and the widget)
-- Discord add-ons update with one click on "Update" in the Discord page
+# What's new, one line per change (English). Lines starting with # are skipped.
+- New: keep the mouse on an icon in Wibn's taskbar for a second to see the app's windows, small and live, each with a close button. A second on one shows it, see-through, where it is
+- The desktop tab is back: move the mouse to the left edge above the taskbar, or press Ctrl+Alt+D, to see everything on your desktop, in the widgets' color and transparency
+- The Start button on Wibn's taskbar has a new icon that moves as the Start menu opens and closes
+- The Start menu has the widgets' color, transparency and blur, and app names are no longer cut off
+- Wibn's taskbar and Start menu take the apps you pin in Windows, even after Wibn started
