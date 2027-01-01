@@ -335,7 +335,7 @@ namespace WinPlus
         {
             _card.Background = WidgetTheme.Fill;
             _card.BorderBrush = PlainEdge;
-            SetLightBehind(!Glass.On && UiLook.Lightness(WidgetTheme.Color) > 0.6);
+            SetLightBehind(WidgetTheme.IsLight);
         }
 
         private void SetLightBehind(bool light)

@@ -78,7 +78,15 @@ namespace WinPlus
         /// <summary>The slider's value as the blur's strength (Direct2D's standard deviation, in DIP).</summary>
         public static float BlurAmount => BlurMore * 0.4f;
 
-        private static Color BlackAt(int clear) => Color.FromArgb((byte)Math.Max(1, Math.Round(255 * (1 - clear / 100.0))), 0x0B, 0x0B, 0x0D);
+        // In the widgets' color (matte black until one is picked), as see-through as the slider says.
+        private static Color BlackAt(int clear)
+        {
+            var c = WidgetTheme.Shade;
+            return Color.FromArgb((byte)Math.Max(1, Math.Round(255 * (1 - clear / 100.0))), c.R, c.G, c.B);
+        }
+
+        /// <summary>The widgets' color changed: the matte look takes it, live.</summary>
+        public static void ColorChanged() => Black.Color = BlackAt(Clear);
 
         /// <summary>Matte black, the same everywhere (one brush, not frozen: the transparency slider changes it live).</summary>
         public static readonly SolidColorBrush Black = new(BlackAt(Clear));
@@ -113,7 +121,7 @@ namespace WinPlus
     {
         /// <summary>
         /// A rounded box in the window, in DIP. With <paramref name="Hollow"/>: the box less a circle around that point
-        /// (as wide as the box): the inside of a curve, as the island's two "ears" where it meets the screen's edge.
+        /// (its radius the box's height): the inside of a curve, as the island's two "ears" where it meets the screen's edge.
         /// </summary>
         public readonly record struct Shape(Rect Box, double Radius, Point? Hollow = null);
 
@@ -121,6 +129,8 @@ namespace WinPlus
         private readonly Func<IEnumerable<Shape?>> _shapes;
         private IntPtr _frontHwnd, _backHwnd;
         private bool _backShown;
+        private RECT _frontRect;                 // the front window, in screen pixels
+        private Int32Rect _area = Int32Rect.Empty;   // where the shapes are in it (pixels): the blur window covers only that
         private Windows.UI.Composition.Desktop.DesktopWindowTarget? _target;
         private Windows.UI.Composition.ContainerVisual? _root;
         private readonly List<(Windows.UI.Composition.SpriteVisual sprite, Windows.UI.Composition.CompositionRoundedRectangleGeometry geometry)> _boxes = new();
@@ -170,6 +180,48 @@ namespace WinPlus
         /// <summary>Something in the window moves without a layout (a slide, an animation): the shapes again.</summary>
         public void Watch(Freezable moving) => moving.Changed += (_, _) => Update();
 
+        /// <summary>
+        /// The front window moved in the order of windows (over them, or back under them) with its blur, in one step:
+        /// moved alone, the blur followed a moment later, and for that moment the front window showed without it (or
+        /// the blur over the windows without it): it blinked.
+        /// </summary>
+        public void Stack(IntPtr after)
+        {
+            const uint flags = SWP_NOACTIVATE | 0x0001 /* NOSIZE */ | 0x0002 /* NOMOVE */;
+            if (_backHwnd == IntPtr.Zero || !_backShown) { SetWindowPos(_frontHwnd, after, 0, 0, 0, 0, flags); return; }
+            IntPtr batch = BeginDeferWindowPos(2);
+            if (batch != IntPtr.Zero) batch = DeferWindowPos(batch, _frontHwnd, after, 0, 0, 0, 0, flags);
+            if (batch != IntPtr.Zero) batch = DeferWindowPos(batch, _backHwnd, _frontHwnd, 0, 0, 0, 0, flags | SWP_NOOWNERZORDER);
+            if (batch == IntPtr.Zero || !EndDeferWindowPos(batch))
+            {
+                SetWindowPos(_frontHwnd, after, 0, 0, 0, 0, flags);   // (Follow puts the blur right behind it)
+            }
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr BeginDeferWindowPos(int count);
+        [DllImport("user32.dll")] private static extern IntPtr DeferWindowPos(IntPtr batch, IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] private static extern bool EndDeferWindowPos(IntPtr batch);
+
+        private UIElement? _fadeWith;
+
+        /// <summary>
+        /// The blur as see-through as that element, all along its fade: the blur came at once while the menu faded
+        /// in over it, so the blurred box showed first and the menu after, two layers one after the other.
+        /// </summary>
+        public Backdrop FadeWith(UIElement e)
+        {
+            _fadeWith = e;
+            System.ComponentModel.DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, e.GetType())
+                .AddValueChanged(e, (_, _) => Dim());
+            Dim();
+            return this;
+        }
+
+        private void Dim()
+        {
+            if (_root != null && _fadeWith != null) _root.Opacity = (float)Math.Clamp(_fadeWith.Opacity, 0, 1);
+        }
+
         private void Start()
         {
             try
@@ -187,6 +239,7 @@ namespace WinPlus
                 var compositor = Composition.Compositor;
                 _target = Composition.TargetFor(compositor, _backHwnd);
                 _root = compositor.CreateContainerVisual();
+                Dim();
                 _target.Root = _root;
                 HwndSource.FromHwnd(_frontHwnd)?.AddHook(Hook);
                 Follow();
@@ -209,11 +262,45 @@ namespace WinPlus
                 if (_backShown) { ShowWindow(_backHwnd, 0 /* SW_HIDE */); _backShown = false; }
                 return;
             }
-            GetWindowRect(_frontHwnd, out var r);
-            SetWindowPos(_backHwnd, _frontHwnd, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top,
+            GetWindowRect(_frontHwnd, out _frontRect);
+            KeepOwner();
+            Place();
+            Update();
+        }
+
+        /// <summary>
+        /// The blur window has the same owner as the front window (the desktop, for the widgets and the island), so
+        /// Windows keeps it in the same place among the windows: right under the front one. Without an owner it was
+        /// a window of its own that Windows restacks by itself, and it could end up over your apps' windows while
+        /// its front window stayed under them: an invisible window there that caught your clicks.
+        /// (Checked each time the front window moves: its owner can be set after the blur starts.)
+        /// </summary>
+        private void KeepOwner()
+        {
+            IntPtr owner = GetWindow(_frontHwnd, 4 /* GW_OWNER */);
+            if (GetWindow(_backHwnd, 4) != owner) SetWindowLongPtr(_backHwnd, -8 /* GWLP_HWNDPARENT */, owner);
+        }
+
+        /// <summary>
+        /// The blur window over the shapes only, not the whole front window. It can't let clicks through to other apps'
+        /// windows (HTTRANSPARENT passes them on only to windows of its own thread), so as big as the front window
+        /// (the island's room to grow, the taskbar's room for its icons to grow) it caught the clicks there whenever it
+        /// was over another window: a window's title bar next to the island couldn't be dragged.
+        /// </summary>
+        private void Place()
+        {
+            // Only while the front window shows: the shapes change (and call this) also while it's hidden, and the
+            // blur window came back by itself then, a box the size of the taskbar left on the screen.
+            if (!IsWindowVisible(_frontHwnd) || IsIconic(_frontHwnd))
+            {
+                if (_backShown) { ShowWindow(_backHwnd, 0 /* SW_HIDE */); _backShown = false; }
+                return;
+            }
+            var a = _area;
+            SetWindowPos(_backHwnd, _frontHwnd, _frontRect.Left + a.X, _frontRect.Top + a.Y, a.Width, a.Height,
                 SWP_NOACTIVATE | SWP_NOOWNERZORDER | (_backShown ? 0 : SWP_SHOWWINDOW));
             _backShown = true;
-            Update();
+            if (_root != null) _root.Offset = new System.Numerics.Vector3(-a.X, -a.Y, 0);   // the boxes stay where they are on the screen
         }
 
         /// <summary>The blurred boxes where the shapes are now (in pixels), if they changed.</summary>
@@ -231,6 +318,20 @@ namespace WinPlus
                     if (s.Hollow is Point c) hollow.Add((px, new Point(c.X * m.M11, c.Y * m.M22)));
                     else now.Add((px, s.Radius * m.M11));
                 }
+            // Just around the shapes (whole pixels, inside the front window).
+            double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+            foreach (var (box, _) in now) { x0 = Math.Min(x0, box.Left); y0 = Math.Min(y0, box.Top); x1 = Math.Max(x1, box.Right); y1 = Math.Max(y1, box.Bottom); }
+            foreach (var (box, _) in hollow) { x0 = Math.Min(x0, box.Left); y0 = Math.Min(y0, box.Top); x1 = Math.Max(x1, box.Right); y1 = Math.Max(y1, box.Bottom); }
+            var area = Int32Rect.Empty;
+            if (x1 > x0 && y1 > y0)
+            {
+                int w = _frontRect.Right - _frontRect.Left, h = _frontRect.Bottom - _frontRect.Top;
+                int l = Math.Clamp((int)Math.Floor(x0), 0, w), t = Math.Clamp((int)Math.Floor(y0), 0, h);
+                int r = Math.Clamp((int)Math.Ceiling(x1), 0, w), b = Math.Clamp((int)Math.Ceiling(y1), 0, h);
+                area = new Int32Rect(l, t, Math.Max(0, r - l), Math.Max(0, b - t));
+            }
+            if (!area.Equals(_area)) { _area = area; Place(); }
+
             var key = string.Join(";", now.ConvertAll(x => $"{x.box.X:0.#},{x.box.Y:0.#},{x.box.Width:0.#},{x.box.Height:0.#},{x.radius:0.#}"))
                       + "|" + string.Join(";", hollow.ConvertAll(x => $"{x.box.X:0.#},{x.box.Y:0.#},{x.box.Width:0.#},{x.box.Height:0.#},{x.center.X:0.#},{x.center.Y:0.#}"));
             if (key == _last) return;
@@ -288,7 +389,7 @@ namespace WinPlus
                     var (sprite, cut) = _hollows[i];
                     if (i >= hollow.Count) { sprite.IsVisible = false; continue; }
                     var (box, center) = hollow[i];
-                    float r = (float)box.Width;
+                    float r = (float)box.Height;   // the curve's radius: the box is as tall as it (it may be a pixel wider, into the body)
                     sprite.IsVisible = true;
                     sprite.Offset = new System.Numerics.Vector3((float)box.X, (float)box.Y, 0);
                     sprite.Size = new System.Numerics.Vector2((float)box.Width, (float)box.Height);
@@ -345,6 +446,8 @@ namespace WinPlus
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr CreateWindowEx(uint exStyle, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
         [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr DefWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);

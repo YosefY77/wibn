@@ -28,6 +28,8 @@ namespace WinPlus
             public Brush? Swatch;                 // a color dot instead of a glyph (color choices)
             public Func<bool>? CheckedNow;        // stays open: its check mark after a click
             public List<Entry>? Children;
+            public bool Box;                      // a square at its end, ticked when on (Discord's way of showing an option)
+            public FrameworkElement? Element;     // a row of its own (a slider, the color wheel): shown as it is, not clicked
             public Entry() { }
             public Entry(string text, string glyph, Action? run = null) { Text = text; Glyph = glyph; Run = run; }
             public static Entry Line => new() { IsLine = true };
@@ -182,9 +184,16 @@ namespace WinPlus
                 }
                 if (o is not MenuItem mi) return null;
                 if (mi.Visibility != Visibility.Visible) continue;
+                // A row of its own (MenuItem.Tag "element": its header is a slider, the color wheel…): moved into the glass menu as it is.
+                if (Equals(mi.Tag, "element") && mi.Header is FrameworkElement own)
+                {
+                    mi.Header = null;   // (it can have one parent only)
+                    list.Add(new Entry { Element = own });
+                    continue;
+                }
                 string? text = TextOf(mi.Header) ?? (mi.Command as RoutedUICommand)?.Text;
                 if (text == null) return null;
-                var e = new Entry(text, "") { Enabled = mi.IsEnabled, Checked = mi.IsChecked };
+                var e = new Entry(text, "") { Enabled = mi.IsEnabled, Checked = mi.IsChecked, Box = Equals(mi.Tag, "box") };
                 if (mi.Icon is TextBlock tb) e.Glyph = tb.Text;
                 else if (mi.Icon is System.Windows.Shapes.Shape shape) e.Swatch = shape.Fill;
                 if (mi.HasItems)
@@ -259,7 +268,7 @@ namespace WinPlus
         private void Fill(List<Entry> entries)
         {
             var stack = new StackPanel { MinWidth = 210 };
-            bool anyCheck = entries.Any(e => e.Checked || e.CheckedNow != null || e.Swatch != null ||(e.Children == null && e.Glyph.Length == 0 && !e.IsLine));
+            bool anyCheck = entries.Any(e => !e.Box && e.Element == null && (e.Checked || e.CheckedNow != null || e.Swatch != null || (e.Children == null && e.Glyph.Length == 0 && !e.IsLine)));
             foreach (var e in entries)
             {
                 if (e.IsLine)
@@ -267,9 +276,14 @@ namespace WinPlus
                     stack.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4), Background = _ink, Opacity = 0.15 });
                     continue;
                 }
+                if (e.Element != null)
+                {
+                    stack.Children.Add(new Border { Padding = new Thickness(8, 6, 10, 6), Child = e.Element });
+                    continue;
+                }
                 var row = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 6, 10, 6), Background = Brushes.Transparent, Cursor = e.Enabled ? Cursors.Hand : Cursors.Arrow, Opacity = e.Enabled ? 1 : 0.45 };
                 var dock = new DockPanel();
-                string mark = e.Checked ? "" : e.Glyph;
+                string mark = e.Checked && !e.Box ? "" : e.Glyph;
                 var glyph = new TextBlock { Text = mark, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Width = 22, Foreground = _ink, VerticalAlignment = VerticalAlignment.Center };
                 if (e.Swatch != null && !e.Checked)
                 {
@@ -282,6 +296,15 @@ namespace WinPlus
                 {
                     DockPanel.SetDock(glyph, Dock.Left);
                     if (mark.Length > 0 || anyCheck) dock.Children.Add(glyph);
+                }
+                // An option with a square at its end: empty when off, ticked (in the app's color) when on.
+                Border? box = null;
+                if (e.Box)
+                {
+                    box = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1.5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+                    PaintBox(box, e.Checked);
+                    DockPanel.SetDock(box, Dock.Right);
+                    dock.Children.Add(box);
                 }
                 if (e.Children != null)
                 {
@@ -311,7 +334,11 @@ namespace WinPlus
                     if (entry.StaysOpen)
                     {
                         try { entry.Run?.Invoke(); } catch (Exception ex) { CrashLog.Write("desktop menu item", ex); }
-                        if (entry.CheckedNow != null) glyph.Text = entry.CheckedNow() ? "" : "";
+                        if (entry.CheckedNow != null)
+                        {
+                            if (box != null) PaintBox(box, entry.CheckedNow());
+                            else glyph.Text = entry.CheckedNow() ? "" : "";
+                        }
                         return;
                     }
                     CloseAll();
@@ -320,6 +347,13 @@ namespace WinPlus
                 stack.Children.Add(row);
             }
             _card.Child = stack;
+        }
+
+        private void PaintBox(Border box, bool on)
+        {
+            box.BorderBrush = on ? AccentColor.Brush : new SolidColorBrush(Color.FromArgb(0x99, _ink.Color.R, _ink.Color.G, _ink.Color.B));
+            box.Background = on ? AccentColor.Brush : Brushes.Transparent;
+            box.Child = on ? new TextBlock { Text = "\uE73E", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = AccentColor.OnAccent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null;
         }
 
         private void OpenPending()

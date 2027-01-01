@@ -38,16 +38,8 @@ namespace WinPlus
         /// <summary>The background to draw with: the thin one over glass.</summary>
         public static Brush Fill => Glass.On ? Glass.Black : Background;
 
-        public static (string name, Color color)[] Presets => new[]
-        {
-            (Lang.T("رمادي غامق"), Color.FromArgb(0xD9, 0x1F, 0x1F, 0x21)),
-            (Lang.T("أسود"), Color.FromArgb(0xEB, 0x05, 0x05, 0x06)),
-            (Lang.T("كحلي"), Color.FromArgb(0xE0, 0x10, 0x1C, 0x36)),
-            (Lang.T("بنفسجي"), Color.FromArgb(0xE0, 0x2C, 0x18, 0x45)),
-            (Lang.T("أخضر"), Color.FromArgb(0xE0, 0x0E, 0x30, 0x24)),
-            (Lang.T("عنابي"), Color.FromArgb(0xE0, 0x3A, 0x12, 0x1C)),
-            (Lang.T("شفاف"), Color.FromArgb(0x8C, 0x1F, 0x1F, 0x21)),
-        };
+        // Whether the user picked a color (the matte black look keeps its own black until then).
+        private static bool _chosen;
 
         public static Color Color
         {
@@ -56,17 +48,28 @@ namespace WinPlus
             {
                 Background.Color = value;
                 Thin.Color = ThinOf(value);
+                _chosen = true;
+                Glass.ColorChanged();   // the matte black look is drawn in this color too
                 try { using var k = Registry.CurrentUser.CreateSubKey(Key); k.SetValue("Color", value.ToString(CultureInfo.InvariantCulture), RegistryValueKind.String); }
                 catch (Exception ex) { CrashLog.Write("widget color", ex); }
             }
         }
+
+        /// <summary>A color from the wheel: its see-through amount stays as it was.</summary>
+        public static void Pick(Color rgb) => Color = Color.FromArgb(Background.Color.A, rgb.R, rgb.G, rgb.B);
+
+        /// <summary>The color the matte black look is drawn in (its own black until the user picks one).</summary>
+        public static Color Shade => _chosen ? Background.Color : Color.FromRgb(0x0B, 0x0B, 0x0D);
+
+        /// <summary>Light enough that dark words are needed on it.</summary>
+        public static bool IsLight => UiLook.Lightness(Glass.On ? Shade : Background.Color) > 0.6 && (!Glass.On || Glass.Clear < 50);
 
         private static Color Read()
         {
             try
             {
                 using var k = Registry.CurrentUser.OpenSubKey(Key);
-                if (k?.GetValue("Color") is string s && ColorConverter.ConvertFromString(s) is Color c) return c;
+                if (k?.GetValue("Color") is string s && ColorConverter.ConvertFromString(s) is Color c) { _chosen = true; return c; }
             }
             catch { }
             return Color.FromArgb(0xD9, 0x1F, 0x1F, 0x21);
@@ -180,7 +183,8 @@ namespace WinPlus
     /// </summary>
     internal sealed class IslandWindow : Window
     {
-        private const double ExpandedW = 370, MaxH = 520, SmallH = 34, Room = 30;   // Room: around it, for the curves at the top
+        private const double ExpandedW = 370, MaxH = 520, SmallH = 34, Room = 30;
+        private const double SmallMaxW = 640;   // small, with a voice room, a song and the prayer side by side   // Room: around it, for the curves at the top
         private readonly IslandShape _shape = new();
         private readonly Grid _content = new();
         private readonly ContentControl _small = new(), _big = new();
@@ -204,8 +208,8 @@ namespace WinPlus
             Title = "Wibn island";
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
             FlowDirection = FlowDirection.LeftToRight;
-            Width = ExpandedW + 2 * Room;
-            Height = MaxH + Room;
+            Width = Math.Max(ExpandedW, SmallMaxW) + 2 * Room;   // the widest it gets: small with everything in it, or open
+            Height = Math.Ceiling(SmallH * 1.12 + 10);   // as tall as the small island (see FitHeight); taller as it grows
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
             Top = 0;
@@ -227,7 +231,7 @@ namespace WinPlus
 
             // The content follows the outline as it grows (its own box, clipped to the round corners).
             _shape.ShapeChanged += FitContent;
-            var backdrop = Backdrop.For(this, () =>
+            var backdrop = _backdrop = Backdrop.For(this, () =>
             {
                 // Its body, with the top corners past the screen's edge (so only the bottom ones are round), and its two
                 // ears: the curves into the screen's edge at its top corners. Without them the ears had the color with
@@ -235,8 +239,10 @@ namespace WinPlus
                 var body = _shape.Body;
                 double r = Math.Min(_shape.Corner, Math.Min(body.Width, body.Height) / 2), f = _shape.Fillet;
                 var main = Backdrop.Box(_shape, new Rect(body.X, body.Y - r, body.Width, body.Height + r), r);
-                var left = Backdrop.Box(_shape, new Rect(body.Left - f, body.Top, f, f), 0);
-                var right = Backdrop.Box(_shape, new Rect(body.Right, body.Top, f, f), 0);
+                // Each ear reaches one pixel into the body: side by side on a fraction of a pixel, the two soft edges
+                // each covered half of it and a thin line showed between the curve and the body.
+                var left = Backdrop.Box(_shape, new Rect(body.Left - f, body.Top, f + 1, f), 0);
+                var right = Backdrop.Box(_shape, new Rect(body.Right - 1, body.Top, f + 1, f), 0);
                 Backdrop.Shape? Ear(Backdrop.Shape? box, Point center)
                 {
                     if (box is not { } b || Window.GetWindow(_shape) is not Window w) return null;
@@ -245,6 +251,7 @@ namespace WinPlus
                 return new[] { main, Ear(left, new Point(body.Left - f, body.Top + f)), Ear(right, new Point(body.Right + f, body.Top + f)) };
             });   // Windows' blur behind it (if it's on)
             if (backdrop != null) _shape.ShapeChanged += backdrop.Update;   // its shape animates without a layout
+            backdrop?.FadeWith(this);     // it fades in and out over the windows (see OnStart): the blur with it
             _shape.SizeChanged += (_, _) => FitContent();
 
             _media = new MediaNow(Dispatcher);
@@ -255,6 +262,16 @@ namespace WinPlus
             MouseEnter += (_, _) => { if (_notice != null) _noticeTimer.Stop(); };
             MouseLeave += (_, _) => { if (_notice != null && !_replying && !_watching) { _noticeTimer.Stop(); _noticeTimer.Start(); } };
             MouseLeftButtonUp += (_, e) => { if (!_open && _notice == null && _alarm == null && _call == null) { e.Handled = true; Open(); } };
+            // The mouse on the small island: it grows longer and shows everything going on; off it, back as it was.
+            MouseEnter += (_, _) => { if (!_showAll && !_open && _notice == null && _alarm == null && _call == null) { _showAll = true; ShowAllChanged(); } };
+            MouseLeave += (_, _) => { if (_showAll) { _showAll = false; ShowAllChanged(); } };
+            // Pressed while it's over the windows with a Start menu: Windows closes the Start menu as the button goes
+            // down, and the island went back under the windows right then, so the button's release went to the window
+            // under it and the island never opened. While it's pressed it stays where it is; released, it opens (and
+            // stays over the windows until a click outside it), or goes back under them.
+            PreviewMouseLeftButtonDown += (_, _) => _pressed = true;
+            PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(new Action(Unpress));   // after the click has opened it
+            MouseLeave += (_, _) => { if (_pressed) Unpress(); };
             IslandAlarms.Rang += OnRang;
             IslandAlarms.Changed += OnAlarmsListChanged;
             TaskbarLanguage.ShownChanged += OnLanguageShown;
@@ -308,13 +325,144 @@ namespace WinPlus
         private void OnStart(IntPtr screen)
         {
             if (_hwnd == IntPtr.Zero) return;
-            bool up = (screen != IntPtr.Zero && screen == MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST)) || _notice != null || _alarm != null || _call != null || _open;   // (open: in use, over everything)   // a message to you shows over the windows too
-            if (up) SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            // Pressed right now (the button itself, not WPF's word for it): the click that closes a Start menu is read
+            // by Wibn before the island hears of its own press, so a flag set on the press came too late, sometimes.
+            if (!_pressed && PressedOnIt()) _pressed = true;
+            bool up = (screen != IntPtr.Zero && screen == MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST)) || _notice != null || _alarm != null || _call != null || _open || _pressed;   // (open: in use, over everything)   // a message to you shows over the windows too
+            bool changed = up != _up;
+            if (changed)
+            {
+                _up = up;
+                TaskbarDiag.Log($"island {(up ? "up over the windows" : "back under the windows")} (Start on screen {screen.ToInt64():X}, the island on {MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST).ToInt64():X})");
+            }
+            // Coming up over the windows: it fades in, smoothly. Going back under them: it fades
+            // out first, goes under, and fades back in there (where the desktop shows). Windows' animations off: at once.
+            // The window itself fades (its see-through amount as Windows puts it on the screen): the island isn't drawn
+            // again on every frame. It doesn't move: moved, its blur (a window of its own behind it) followed a frame
+            // late, and the two shook against each other.
+            // Only what you'd see change is animated: it fades in only if a window was covering it (it was hidden),
+            // and fades out only if a window will cover it. Where nothing covers it, coming up or going back changes
+            // nothing on the screen; fading it there made it blink out and back, which looked like a stutter.
+            // A new turn only when it really goes up or back: asked again while coming up (a Start menu, a message…),
+            // a new turn cancelled the coming up half way: it stayed see-through, or came up at once.
+            int turn = changed ? ++_zTurn : _zTurn;
+            bool smooth = changed && SystemParameters.ClientAreaAnimation && Covered();
+            if (up)
+            {
+                if (smooth)
+                {
+                    // See-through first, and over the windows only once that's on the screen: raised first, it showed
+                    // whole for a frame before the fade began from nothing, a blink as it came up.
+                    double from = Opacity < 1 ? Opacity : 0;   // from where a fade out got to (it's hidden under a window)
+                    BeginAnimation(OpacityProperty, null);
+                    Opacity = from;
+                    _comingUp = true;
+                    AfterFrames(3, () =>
+                    {
+                        if (turn != _zTurn) return;   // back under meanwhile
+                        _comingUp = false;
+                        Raise(HWND_TOPMOST);
+                        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                        var fade = new DoubleAnimation(Opacity, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease };
+                        fade.Completed += (_, _) => { if (turn == _zTurn) Whole(); };
+                        BeginAnimation(OpacityProperty, fade);
+                    });
+                }
+                else if (!_comingUp)   // (coming up already: it goes up when it's see-through)
+                {
+                    Raise(HWND_TOPMOST);
+                    if (changed) Whole();   // all there at once
+                }
+            }
+            else if (smooth)
+            {
+                _comingUp = false;
+                var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+                fade.Completed += (_, _) =>
+                {
+                    if (turn != _zTurn) return;   // up again meanwhile
+                    Lower();
+                    Whole();   // there again, under the window that covers it
+                };
+                BeginAnimation(OpacityProperty, fade);
+            }
             else
             {
-                SetWindowPos(_hwnd, new IntPtr(-2) /* HWND_NOTOPMOST */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                SetWindowPos(_hwnd, new IntPtr(1) /* HWND_BOTTOM */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                _comingUp = false;
+                Lower();
+                if (changed) Whole();
             }
+        }
+
+        /// <summary>Fully there, no fade going.</summary>
+        private void Whole()
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+        }
+
+        /// <summary>Does something once WPF has drawn this many more frames (what was just changed is on the screen).</summary>
+        private static void AfterFrames(int frames, Action then)
+        {
+            int left = frames;
+            EventHandler? tick = null;
+            tick = (_, _) =>
+            {
+                if (--left > 0) return;
+                CompositionTarget.Rendering -= tick;
+                then();
+            };
+            CompositionTarget.Rendering += tick;
+        }
+
+        /// <summary>
+        /// Whether one of your apps' windows is over the island's place (so it's hidden while it's under the windows).
+        /// </summary>
+        private bool Covered()
+        {
+            if (_hwnd == IntPtr.Zero || PresentationSource.FromVisual(_shape) == null) return false;
+            var body = _shape.Body;
+            var a = _shape.PointToScreen(body.TopLeft);
+            var b = _shape.PointToScreen(body.BottomRight);
+            var box = new RECT { Left = (int)Math.Min(a.X, b.X), Top = (int)Math.Min(a.Y, b.Y), Right = (int)Math.Max(a.X, b.X), Bottom = (int)Math.Max(a.Y, b.Y) };
+            uint me = (uint)Environment.ProcessId;
+            bool covered = false;
+            EnumWindows((h, _) =>
+            {
+                if (!IsWindowVisible(h) || IsIconic(h)) return true;
+                GetWindowThreadProcessId(h, out uint pid);
+                if (pid == me) return true;                                     // Wibn's own (the taskbar, the Start menu…)
+                if (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;   // on another desktop, or a hidden app
+                var cls = new System.Text.StringBuilder(32);
+                GetClassName(h, cls, cls.Capacity);
+                if (cls.ToString() is "Progman" or "WorkerW") return true;   // the desktop itself
+                if (!GetWindowRect(h, out RECT r)) return true;
+                if (r.Left < box.Right && box.Left < r.Right && r.Top < box.Bottom && box.Top < r.Bottom) { covered = true; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return covered;
+        }
+
+        private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+        [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+
+        private int _zTurn;            // which coming up / going back this is (a late fade leaves a newer one alone)
+
+        private Backdrop? _backdrop;   // its blur: moved with it in the order of windows (see Raise)
+
+        // Under everything (HWND_BOTTOM also ends "always on top"), with its blur in the same step.
+        private void Lower() => Raise(new IntPtr(1) /* HWND_BOTTOM */);
+
+        private void Raise(IntPtr after)
+        {
+            if (_backdrop != null) _backdrop.Stack(after);
+            else SetWindowPos(_hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? name);
@@ -678,12 +826,45 @@ namespace WinPlus
 
         // ---- Growing and shrinking --------------------------------------------------------------------------
 
-        private void Animate(double w, double h, bool grow)
+        private void Animate(double w, double h, bool grow, int? ms = null)
         {
             var ease = grow ? (IEasingFunction)new BackEase { Amplitude = 0.18, EasingMode = EasingMode.EaseOut } : new CubicEase { EasingMode = EasingMode.EaseInOut };
-            var time = TimeSpan.FromMilliseconds(grow ? 420 : 300);
+            var time = TimeSpan.FromMilliseconds(ms ?? (grow ? 420 : 300));
+            int turn = ++_sizeTurn;
+            // The window as tall as it needs (it's see-through, and Windows copies all of it to the screen on every
+            // frame anything in it moves or fades: at its full height all the time, that copy made its animations, and
+            // the others with it, stutter). Taller at once when it grows; shorter once it has shrunk.
+            FitHeight(Math.Max(h, _shape.BodyHeight));
+            var height = new DoubleAnimation(h, time) { EasingFunction = ease };
+            height.Completed += (_, _) => { if (turn == _sizeTurn) FitHeight(h); };
             _shape.BeginAnimation(IslandShape.BodyWidthProperty, new DoubleAnimation(w, time) { EasingFunction = ease });
-            _shape.BeginAnimation(IslandShape.BodyHeightProperty, new DoubleAnimation(h, time) { EasingFunction = ease });
+            _shape.BeginAnimation(IslandShape.BodyHeightProperty, height);
+        }
+
+        private int _sizeTurn;
+        private bool _showAll;   // the mouse is on the small island: everything in it (see BuildSmall)
+
+        /// <summary>
+        /// Longer with everything in it, or back, smoothly. What's in it doesn't fade or go away: the new parts are
+        /// there at once and show as it grows (faded, even over each other, it looked like it went away and came back).
+        /// </summary>
+        private void ShowAllChanged()
+        {
+            BuildSmall();
+            if (_open || _notice != null || _alarm != null || _call != null) return;
+            Animate(SmallWidth(), SmallH, grow: false, ms: 420);
+        }
+
+        private bool _comingUp;  // see-through, waiting to go over the windows (see OnStart)   // which growing / shrinking this is (an older one finishing late leaves the size alone)
+
+        /// <summary>
+        /// The window's height for an island this tall: with room for a grow's overshoot. Only the height changes (the
+        /// window stays where it is, from the top of the screen), so what's shown doesn't move while it's resized.
+        /// </summary>
+        private void FitHeight(double body)
+        {
+            double height = Math.Min(MaxH + Room, Math.Ceiling(body * 1.12 + 10));
+            if (Math.Abs(Height - height) >= 1) Height = height;
         }
 
         private static void Fade(UIElement e, double to, int ms, Action? done = null)
@@ -691,6 +872,28 @@ namespace WinPlus
             var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms));
             if (done != null) a.Completed += (_, _) => done();
             e.BeginAnimation(OpacityProperty, a);
+        }
+
+        private bool _pressed;   // the left button is down on it
+        private bool _up;        // over the windows (for the log: when it comes up and goes back)
+
+        /// <summary>The left mouse button is down with the mouse over the island.</summary>
+        private bool PressedOnIt()
+        {
+            int button = GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x02 : 0x01;   // the left one, as the user's buttons are set
+            if ((GetAsyncKeyState(button) & 0x8000) == 0 || !CursorAt(out POINT p)) return false;
+            return GetAncestor(WindowFromPoint(p), 2 /* GA_ROOT */) == _hwnd;
+        }
+
+        [DllImport("user32.dll", EntryPoint = "GetCursorPos")] private static extern bool CursorAt(out POINT p);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
+        private void Unpress()
+        {
+            if (!_pressed) return;
+            _pressed = false;
+            OnStart(TaskbarHost.StartScreen);
         }
 
         private void Open()
@@ -836,67 +1039,28 @@ namespace WinPlus
             _smallDate = null;
             TextBlock? byBell = null;   // the time, next to the bell (in a voice room)
             bool faces = false;         // the people in a voice room, from the left end
+            // With the mouse on it: everything going on, side by side (it grows longer for it): the people in a voice
+            // room, the song playing, the time and the next prayer with its countdown. Otherwise the one that matters
+            // most: a voice room, or a song, or the time and the prayer.
             var room = DiscordBridge.Connected ? DiscordBridge.Now : null;
-            if (room?.Voice != null && room.Members.Count > 0)
+            bool inRoom = room?.Voice != null && room.Members.Count > 0;
+            bool playing = _media.Title.Length > 0 && _media.Playing;
+            if (!_showAll)
             {
-                // In a voice room: the people in it from the left, each a little over the one before (lit while
-                // they talk), and "+N" for those there's no room for.
-                const int Shown = 5;
-                row.HorizontalAlignment = HorizontalAlignment.Left;
-                faces = true;
-                int i = 0;
-                foreach (var m in room.Members.Take(Shown))
-                {
-                    var face = IslandTiles.Avatar(m.Avatar, 22, m.Speaking, 1.6);
-                    face.Margin = new Thickness(0);
-                    var ring = new Border
-                    {
-                        CornerRadius = new CornerRadius(12.5), BorderBrush = WidgetTheme.Fill, BorderThickness = new Thickness(1.5), Child = face,
-                        Margin = new Thickness(i == 0 ? 0 : -7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                    };
-                    Panel.SetZIndex(ring, Shown - i);   // the first on top, the next ones under it
-                    row.Children.Add(ring);
-                    i++;
-                }
-                if (room.Members.Count > Shown)
-                {
-                    var more = T("+" + (room.Members.Count - Shown), Soft, 12, bold: true);
-                    more.Margin = new Thickness(6, 0, 0, 0);
-                    row.Children.Add(more);
-                }
-                byBell = T("", Text, 12.5, bold: true);
-                _clock = byBell;
+                if (inRoom) { faces = true; byBell = Faces(row, room!); _clock = byBell; }
+                else if (playing) Song(row, 200);
+                else { Clock(row); Prayer(row); }
                 TickSmall();
-            }
-            else if (_media.Title.Length > 0 && _media.Playing)
-            {
-                var disc = IslandTiles.Vinyl(_media.Cover, 24);   // the record turning, its picture in the middle
-                disc.Margin = new Thickness(0, 0, 10, 0);
-                row.Children.Add(disc);
-                var title = T(_media.Title, Text);
-                title.MaxWidth = 200;
-                title.FlowDirection = TrExtension.Flow;
-                row.Children.Add(title);
-                row.Children.Add(Bars());
             }
             else
             {
-                _clock = T("", Text, 12.5, bold: true);
-                row.Children.Add(WithDate(_clock));
-                var city = PrayerWidget.Cities.FirstOrDefault(c => c.Name == IslandPrefs.City) ?? PrayerWidget.Cities[0];
-                var now = PrayerWidget.CityNow(city);
-                var times = PrayerWidget.Times(city, now.Date);
-                int next = PrayerWidget.Five.FirstOrDefault(i => times[i] > now, -1);
-                _prayerAt = next >= 0 ? times[next] : PrayerWidget.Times(city, now.Date.AddDays(1))[0];
-                if (next < 0) next = 0;
-                row.Children.Add(new Viewbox { Width = 16, Height = 16, Child = PrayerWidget.Sign(next), Margin = new Thickness(18, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-                row.Children.Add(T(Lang.T(PrayerWidget.Names[next]), Soft));
-                _count = T("", Text, 13, bold: true);
-                _count.Margin = new Thickness(6, 0, 0, 0);
-                System.Windows.Documents.Typography.SetNumeralAlignment(_count, FontNumeralAlignment.Tabular);
-                row.Children.Add(_count);
+                if (inRoom) { faces = true; byBell = Faces(row, room!); _clock = byBell; }
+                if (playing) Song(row, inRoom ? 120 : 160);   // shorter, with the rest beside it
+                if (!inRoom) Clock(row);
+                Prayer(row);
                 TickSmall();
             }
+
             // At the right end: the bell (with the red number of messages to you not read yet; with the mouse on
             // it, the island opens at the list), the time (in a voice room), and a timer running (its time left).
             _smallBell = null;
@@ -1030,6 +1194,80 @@ namespace WinPlus
             _smallDate.Text = Lang.English ? d.ToString("MMM d", CultureInfo.InvariantCulture) : d.Day.ToString(CultureInfo.InvariantCulture) + " " + Gregorian.DateTimeFormat.GetMonthName(d.Month);
         }
 
+        // ---- The small island's parts (each with a space before it when something's already in the row) --------
+
+        /// <summary>The people in a voice room, each a little over the one before (lit while they talk), and "+N"
+        /// for those there's no room for. Returns the time, for the right end by the bell.</summary>
+        private TextBlock Faces(StackPanel row, DiscordBridge.State room)
+        {
+            const int Shown = 5;
+            row.HorizontalAlignment = HorizontalAlignment.Left;
+            int i = 0;
+            foreach (var m in room.Members.Take(Shown))
+            {
+                var face = IslandTiles.Avatar(m.Avatar, 22, m.Speaking, 1.6);
+                face.Margin = new Thickness(0);
+                var ring = new Border
+                {
+                    CornerRadius = new CornerRadius(12.5), BorderBrush = WidgetTheme.Fill, BorderThickness = new Thickness(1.5), Child = face,
+                    Margin = new Thickness(i == 0 ? 0 : -7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                };
+                Panel.SetZIndex(ring, Shown - i);   // the first on top, the next ones under it
+                var member = m;
+                if (member.Id != room.Me?.Id)
+                    ring.MouseRightButtonUp += (_, e) => { e.Handled = true; IslandTiles.PersonMenu(member, ring); };   // (not the island's own menu)
+                row.Children.Add(ring);
+                i++;
+            }
+            if (room.Members.Count > Shown)
+            {
+                var more = T("+" + (room.Members.Count - Shown), Soft, 12, bold: true);
+                more.Margin = new Thickness(6, 0, 0, 0);
+                row.Children.Add(more);
+            }
+            return T("", Text, 12.5, bold: true);
+        }
+
+        /// <summary>The song playing: the record turning (its picture in the middle), its name and the bars.</summary>
+        private void Song(StackPanel row, double maxWidth)
+        {
+            var disc = IslandTiles.Vinyl(_media.Cover, 24);
+            disc.Margin = new Thickness(row.Children.Count > 0 ? 16 : 0, 0, 10, 0);
+            row.Children.Add(disc);
+            var title = T(_media.Title, Text);
+            title.MaxWidth = maxWidth;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.FlowDirection = TrExtension.Flow;
+            row.Children.Add(title);
+            row.Children.Add(Bars());
+        }
+
+        /// <summary>The time, the date under it.</summary>
+        private void Clock(StackPanel row)
+        {
+            _clock = T("", Text, 12.5, bold: true);
+            var time = WithDate(_clock);
+            time.Margin = new Thickness(row.Children.Count > 0 ? 18 : 0, 0, 0, 0);
+            row.Children.Add(time);
+        }
+
+        /// <summary>The next prayer and the time left to it.</summary>
+        private void Prayer(StackPanel row)
+        {
+            var city = PrayerWidget.Cities.FirstOrDefault(c => c.Name == IslandPrefs.City) ?? PrayerWidget.Cities[0];
+            var now = PrayerWidget.CityNow(city);
+            var times = PrayerWidget.Times(city, now.Date);
+            int next = PrayerWidget.Five.FirstOrDefault(i => times[i] > now, -1);
+            _prayerAt = next >= 0 ? times[next] : PrayerWidget.Times(city, now.Date.AddDays(1))[0];
+            if (next < 0) next = 0;
+            row.Children.Add(new Viewbox { Width = 16, Height = 16, Child = PrayerWidget.Sign(next), Margin = new Thickness(row.Children.Count > 0 ? 18 : 0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(T(Lang.T(PrayerWidget.Names[next]), Soft));
+            _count = T("", Text, 13, bold: true);
+            _count.Margin = new Thickness(6, 0, 0, 0);
+            System.Windows.Documents.Typography.SetNumeralAlignment(_count, FontNumeralAlignment.Tabular);
+            row.Children.Add(_count);
+        }
+
         private void TickSmall()
         {
             ShowTimerLeft();
@@ -1065,7 +1303,7 @@ namespace WinPlus
         {
             if (_small.Content is not FrameworkElement e) return 180;
             e.Measure(new Size(double.PositiveInfinity, SmallH));
-            return Math.Clamp(e.DesiredSize.Width + 8, 150, 420);
+            return Math.Clamp(e.DesiredSize.Width + 8, 150, SmallMaxW);
         }
 
         // ---- Right-click: its color (the widgets' too), prayer city, take it away -----------------------------
@@ -1073,15 +1311,8 @@ namespace WinPlus
         private void Menu()
         {
             var menu = new ContextMenu { PlacementTarget = this };
-            var color = new MenuItem { Header = Lang.T("اللون") };
-            foreach (var (name, c) in WidgetTheme.Presets)
-            {
-                var value = c;
-                var item = new MenuItem { Header = name, IsCheckable = true, IsChecked = WidgetTheme.Color == c };
-                item.Click += (_, _) => { WidgetTheme.Color = value; _shape.InvalidateVisual(); };
-                color.Items.Add(item);
-            }
-            menu.Items.Add(color);
+            // The color on the wheel, live on the island (and the widgets and Start menu: one color for them all).
+            menu.Items.Add(ColorPickerWindow.WheelItem(Lang.T("اللون"), WidgetTheme.Shade, c => { WidgetTheme.Pick(c); _shape.InvalidateVisual(); }));
             var city = new MenuItem { Header = Lang.T("المدينة") };
             foreach (var c in PrayerWidget.Cities)
             {
@@ -1197,7 +1428,7 @@ namespace WinPlus
     /// calendar, the PC), and under them the one chosen: what's playing with full control, the sliders… Made when
     /// the island opens; their readers stop when it closes. The last one chosen opens next time.
     /// </summary>
-    internal sealed class IslandTiles : IDisposable
+    internal sealed partial class IslandTiles : IDisposable
     {
         public readonly DockPanel Root = new() { Margin = new Thickness(14, 6, 14, 12) };
         private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
@@ -1588,63 +1819,7 @@ namespace WinPlus
             Resized?.Invoke();
         }
 
-        // ---- The PC: use and batteries ------------------------------------------------------------------
-
-        private readonly List<(string id, TextBlock value)> _use = new();
-        private StackPanel? _batteries;
-
-        private void BuildDevice()
-        {
-            var stack = new StackPanel { FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 2, 0, 4) };
-            var grid = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 3 };
-            foreach (var id in new[] { "CPU", "GPU", "RAM" })
-            {
-                var cell = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-                var v = T("", Text, 19, bold: true);
-                v.FlowDirection = FlowDirection.LeftToRight;
-                v.HorizontalAlignment = HorizontalAlignment.Center;
-                System.Windows.Documents.Typography.SetNumeralAlignment(v, FontNumeralAlignment.Tabular);
-                cell.Children.Add(v);
-                var l = T(id, Soft, 11.5);
-                l.FlowDirection = FlowDirection.LeftToRight;
-                l.HorizontalAlignment = HorizontalAlignment.Center;
-                cell.Children.Add(l);
-                grid.Children.Add(cell);
-                _use.Add((id, v));
-            }
-            stack.Children.Add(grid);
-            _batteries = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
-            stack.Children.Add(_batteries);
-            _deviceBox.Child = stack;
-            ShowUsage();
-            Resized?.Invoke();
-        }
-
-        private void ShowUsage()
-        {
-            foreach (var (id, value) in _use)
-            {
-                double v = Math.Clamp(id == "CPU" ? _usage.Cpu() : id == "GPU" ? _usage.Gpu() : UsageReader.Ram(), 0, 100);
-                value.Text = $"{v:0}%";
-            }
-        }
-
-        private void ReadBatteries() => Task.Run(BatteryReader.ReadAll).ContinueWith(t =>
-        {
-            if (_gone) return;
-            var list = t.IsCompletedSuccessfully ? t.Result : new List<BatteryReader.Device>();
-            _ui.BeginInvoke(new Action(() =>
-            {
-                if (_gone || _batteries == null) return;
-                _batteries.Children.Clear();
-                foreach (var d in list.Take(3))
-                {
-                    var g = new TextBlock { Text = BatteryWidget.Glyph(d.Kind), FontFamily = WidgetBits.Icons, FontSize = 13, Foreground = Soft, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), ToolTip = d.Name };
-                    _batteries.Children.Add(g);
-                    _batteries.Children.Add(new TextBlock { Text = d.Percent + "%", Foreground = d.Percent <= 15 ? Brushes.OrangeRed : Text, FontSize = 12, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = d.Name });
-                }
-            }));
-        });
+        // ---- The PC: in IslandDevice.cs ----------------------------------------------------------------------
 
         // ---- Discord: the voice room (through Wibn's Vencord plugin) ----------------------------------------
 
@@ -2047,8 +2222,82 @@ namespace WinPlus
                         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
                         Child = new TextBlock { Text = m.Deafened ? "\uE7F6" : "\uE74F", FontFamily = WidgetBits.Icons, FontSize = 8.5, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                     });
+                // Right-click: what Discord's own right-click on them does (their sound for you; and, if you may,
+                // muting or deafening them for everyone, or taking them out of the room), and a message to them.
+                var member = m;
+                pic.Background = Brushes.Transparent;
+                pic.MouseRightButtonUp += (_, e) => { e.Handled = true; PersonMenu(member, pic); };
                 panel.Children.Add(pic);
             }
+        }
+
+        /// <summary>
+        /// Right-click on someone in the voice room (the big pictures here, or the small ones on the small island):
+        /// what Discord's own right-click on them does. Their volume for you, muting them or their soundboard for you;
+        /// and, only if you're allowed to in that server, muting or deafening them for everyone or taking them out of
+        /// the room (not shown at all otherwise). And a message to them.
+        /// </summary>
+        public static void PersonMenu(DiscordBridge.Member m, FrameworkElement at)
+        {
+            var menu = new ContextMenu { PlacementTarget = at };
+            var title = new MenuItem { Header = m.Name, IsEnabled = false };
+            menu.Items.Add(title);
+
+            // Their volume, for you (0–200%, as in Discord), live as the slider moves.
+            var slider = new PillSlider(Track, Brushes.White, Brushes.White) { Width = 150, Value = Math.Clamp(m.Volume, 0, 200) / 2.0, VerticalAlignment = VerticalAlignment.Center };
+            var percent = T(m.Volume + "%", Soft, 11.5);
+            percent.MinWidth = 38;
+            percent.Margin = new Thickness(8, 0, 0, 0);
+            percent.VerticalAlignment = VerticalAlignment.Center;
+            slider.Moved += () =>
+            {
+                int v = (int)Math.Round(slider.Value * 2);
+                percent.Text = v + "%";
+                DiscordBridge.Volume(m.Id, v);
+            };
+            var volumeRow = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 4, 0, 4) };
+            volumeRow.Children.Add(new TextBlock { Text = "\uE767", FontFamily = WidgetBits.Icons, FontSize = 13, Foreground = Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            volumeRow.Children.Add(slider);
+            volumeRow.Children.Add(percent);
+            volumeRow.ToolTip = Lang.T("صوته عندك بس");
+            menu.Items.Add(new MenuItem { Header = volumeRow, StaysOpenOnClick = true, Tag = "element" });   // (a row of its own in the menu)
+
+            // Options as Discord shows them: the words, and a square at the end, ticked when on. A click ticks or
+            // unticks it and the menu stays open.
+            var local = new MenuItem { Header = Lang.T("ميوت عندي"), IsCheckable = true, IsChecked = m.LocalMuted, StaysOpenOnClick = true, Tag = "box", ToolTip = Lang.T("ما تسمعه أنت بس، والباقين يسمعونه") };
+            local.Click += (_, _) => DiscordBridge.LocalMute(m.Id);
+            menu.Items.Add(local);
+            var board = new MenuItem { Header = Lang.T("ميوت الساوند بورد"), IsCheckable = true, IsChecked = m.SoundboardMuted, StaysOpenOnClick = true, Tag = "box", ToolTip = Lang.T("ما تسمع أصوات الساوند بورد اللي يشغّلها (عندك بس)") };
+            board.Click += (_, _) => DiscordBridge.SoundboardMute(m.Id);
+            menu.Items.Add(board);
+
+            if (m.CanMute || m.CanDeafen || m.CanMove)
+            {
+                menu.Items.Add(new Separator());
+                if (m.CanMute)
+                {
+                    var mute = new MenuItem { Header = Lang.T("ميوت للكل"), IsCheckable = true, IsChecked = m.ServerMuted, StaysOpenOnClick = true, Tag = "box", ToolTip = Lang.T("ما أحد بالروم يسمعه (صلاحية السيرفر)") };
+                    mute.Click += (_, _) => DiscordBridge.ServerMute(m.Id, mute.IsChecked);   // (ticked or not, after the click)
+                    menu.Items.Add(mute);
+                }
+                if (m.CanDeafen)
+                {
+                    var deaf = new MenuItem { Header = Lang.T("ديفن للكل"), IsCheckable = true, IsChecked = m.ServerDeafened, StaysOpenOnClick = true, Tag = "box", ToolTip = Lang.T("ما يسمع أحد بالروم (صلاحية السيرفر)") };
+                    deaf.Click += (_, _) => DiscordBridge.ServerDeafen(m.Id, deaf.IsChecked);
+                    menu.Items.Add(deaf);
+                }
+                if (m.CanMove)
+                {
+                    var kick = new MenuItem { Header = Lang.T("طلّعه من الروم") };
+                    kick.Click += (_, _) => DiscordBridge.Disconnect(m.Id);
+                    menu.Items.Add(kick);
+                }
+            }
+            menu.Items.Add(new Separator());
+            var dm = new MenuItem { Header = Lang.T("رسالة خاصة"), ToolTip = Lang.T("تنفتح المحادثة معه في الدسكورد") };
+            dm.Click += (_, _) => DiscordBridge.OpenDm(m.Id);
+            menu.Items.Add(dm);
+            GlassMenu.OpenMenu(menu);   // in Wibn's own menu (its look, the square options, the slider)
         }
 
         /// <summary>A round button: soft when off; on (muted, deafened), its color.</summary>
@@ -2212,11 +2461,47 @@ namespace WinPlus
             var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
             if (!DiscordBridge.Connected || st == null)
             {
-                var none = T(Lang.T("شغّل الدسكورد مع مود Wibn، وتطلع هنا الروم اللي أنت فيه"), Soft, 12);
+                // Not talking to Discord: Discord isn't on the PC, or Wibn's mod isn't in it (a button puts it in
+                // right here), or Discord just isn't running.
+                var mod = DiscordMods.All.First(m => m.Plugin == "WibnIsland");
+                bool installed = DiscordMods.DiscordInstalled, modIn = installed && DiscordMods.IsOn(mod);
+                string say = !installed ? Lang.T("الدسكورد مو مثبّت في جهازك")
+                           : !modIn ? Lang.T("عشان يطلع الروم اللي أنت فيه هنا وتتحكم فيه، لازم تحمّل مود Wibn للدسكورد")
+                           : Lang.T("شغّل الدسكورد مع مود Wibn، وتطلع هنا الروم اللي أنت فيه");
+                var none = T(say, Soft, 12);
                 none.TextWrapping = TextWrapping.Wrap;
                 none.TextAlignment = TextAlignment.Center;
-                none.Margin = new Thickness(8, 12, 8, 14);
+                none.Margin = new Thickness(8, 12, 8, modIn || !installed ? 14 : 10);
                 stack.Children.Add(none);
+                if (installed && !modIn)
+                {
+                    var word = T(Lang.T("حمّل المود"), Text, 12, bold: true);
+                    var button = Pill("\uE896", word, Lang.T("يحمّل المود ويضيفه للدسكورد (يتسكّر الدسكورد وينفتح)"));
+                    button.HorizontalAlignment = HorizontalAlignment.Center;
+                    button.Padding = new Thickness(16, 0, 16, 0);
+                    button.Margin = new Thickness(0, 0, 0, 14);
+                    bool busy = false;
+                    button.MouseLeftButtonUp += async (_, e) =>
+                    {
+                        e.Handled = true;
+                        if (busy) return;
+                        busy = true;
+                        try
+                        {
+                            await DiscordMods.InstallAsync(mod, s => _ui.BeginInvoke(new Action(() => { if (!_gone) { none.Text = s; Resized?.Invoke(); } })));
+                            if (_gone) return;
+                            none.Text = Lang.T("تم! الدسكورد ينفتح الحين، وأول ما يشتغل يطلع الروم هنا");
+                            button.Visibility = Visibility.Collapsed;
+                        }
+                        catch (Exception ex)
+                        {
+                            CrashLog.Write("island discord mod", ex);
+                            if (!_gone) none.Text = Lang.T("ما زبط التحميل:") + " " + ex.Message;
+                        }
+                        finally { busy = false; if (!_gone) Resized?.Invoke(); }
+                    };
+                    stack.Children.Add(button);
+                }
                 _discordBox.Child = stack;
                 Resized?.Invoke();
                 return;
@@ -2788,11 +3073,11 @@ namespace WinPlus
         {
             _dlFill = null; _dlPercent = null;
             var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 2), FlowDirection = FlowDirection.LeftToRight };
-            string copied = "";
-            try { if (Clipboard.ContainsText() && VideoDownloader.IsLink(Clipboard.GetText(), out _)) copied = Clipboard.GetText().Trim(); } catch { }
+            // Empty when it opens (what's copied isn't put in by itself); a link being written stays when it's made again.
+            string kept = _linkBox?.Text ?? "";
             _linkBox = new TextBox
             {
-                Text = copied, Background = Brushes.Transparent, Foreground = Text, CaretBrush = Text, BorderThickness = new Thickness(0),
+                Text = kept, Background = Brushes.Transparent, Foreground = Text, CaretBrush = Text, BorderThickness = new Thickness(0),
                 Padding = new Thickness(12, 0, 8, 0), FontSize = 12.5, FlowDirection = FlowDirection.LeftToRight, VerticalContentAlignment = VerticalAlignment.Center,
             };
             var box = _linkBox;
@@ -3082,6 +3367,7 @@ namespace WinPlus
         public void Dispose()
         {
             _gone = true;
+            DeviceDispose();
             _usage.Dispose();
             _sound.Dispose();
             TaskbarLanguage.ShownChanged -= ShowLanguage;

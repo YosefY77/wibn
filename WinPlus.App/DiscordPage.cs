@@ -112,17 +112,21 @@ namespace WinPlus
             };
 
             if (color != null)
-                color.Click += async (_, _) =>
+                color.Click += (_, _) =>
                 {
-                    if (ColorPickerWindow.Ask(ParseHex(DiscordMods.ThemeColor())) is not { } c) return;
-                    color.IsEnabled = button.IsEnabled = false;
-                    desc.Text = Lang.T("جاري تغيير اللون…");
-                    try
+                    // The color wheel right under the button; "OK" puts the color in Discord (once, not on every move).
+                    var popup = ColorPickerWindow.PopupFor(color, ParseHex(DiscordMods.ThemeColor()), null, async c =>
                     {
-                        await DiscordMods.SetThemeColorAsync($"{c.R:x2}{c.G:x2}{c.B:x2}");
-                        Show();
-                    }
-                    catch (Exception ex) { Show(Lang.T("ما زبطت:") + " " + ex.Message); }
+                        color.IsEnabled = button.IsEnabled = false;
+                        desc.Text = Lang.T("جاري تغيير اللون…");
+                        try
+                        {
+                            await DiscordMods.SetThemeColorAsync($"{c.R:x2}{c.G:x2}{c.B:x2}");
+                            Show();
+                        }
+                        catch (Exception ex) { Show(Lang.T("ما زبطت:") + " " + ex.Message); }
+                    });
+                    popup.IsOpen = true;
                 };
 
             Show();

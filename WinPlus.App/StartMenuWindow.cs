@@ -206,7 +206,9 @@ namespace WinPlus
             _host.Children.Add(_card);
             Content = _host;
             // Windows' blur behind the card, as behind the widgets, the taskbar and the island (if it's on).
-            Backdrop.For(this, () => new[] { Backdrop.Box(_card, 16) })?.Watch(_slide);   // following its slide
+            var backdrop = Backdrop.For(this, () => new[] { Backdrop.Box(_card, 16) });
+            backdrop?.Watch(_slide);       // following its slide
+            backdrop?.FadeWith(_card);     // and its fade: the blur and the menu come (and go) together
 
             // Right-click on an empty spot: its settings.
             _card.MouseRightButtonUp += (_, e) =>
@@ -219,12 +221,20 @@ namespace WinPlus
             };
 
             PreviewKeyDown += OnKey;
-                        Deactivated += (_, _) => { if (_open) { _closedAt = DateTime.Now; HideIt(); } };
+                        // Another window took the keyboard: closed. Checked once opening is over: while it opens,
+                        // Windows may take the focus back for a moment before the menu gets it (the first time, it
+                        // closed itself as it opened, then showed while Wibn counted it closed).
+                        Deactivated += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+                        {
+                            if (!_open || IsActive || GetForegroundWindow() == new WindowInteropHelper(this).Handle) return;
+                            _closedAt = DateTime.Now;
+                            HideIt("it lost the keyboard");
+                        }));
             _outside.Clicked += OnClickSomewhere;
             _revealFallback.Tick += (_, _) => Reveal();
             _follow.Tick += (_, _) => { if (_open) Place(); else _follow.Stop(); };
                         Closed += (_, _) => { _outside.Stop(); _follow.Stop(); _revealFallback.Stop(); StartMenu.AppsChanged -= Rebuild; };
-            Closing += (_, e) => { if (!_closedForReal) { e.Cancel = true; HideIt(); } };
+            Closing += (_, e) => { if (!_closedForReal) { e.Cancel = true; HideIt("closed"); } };
             StartMenu.AppsChanged += Rebuild;
             Rebuild();
         }
@@ -257,8 +267,12 @@ namespace WinPlus
             Show();
             Place();
             _follow.Start();
-            Activate();
             var hwnd = new WindowInteropHelper(this).Handle;
+            // On top of the "always on top" windows too, every time it opens. Showing a hidden window doesn't move it:
+            // it came back where it was, under a full-screen game (always on top itself) that came up after it, so
+            // only the taskbar (which raises itself) showed over the game, and the menu stayed hidden behind it.
+            SetWindowPos(hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 /* NOSIZE | NOMOVE */);
+            Activate();
             if (GetForegroundWindow() != hwnd) ShellApps.Activate(hwnd);   // Windows lets only the last input's app come forward
             _search.Focus();
             Keyboard.Focus(_search);
@@ -268,6 +282,9 @@ namespace WinPlus
             ShowPlain();
             Reveal();
             TaskbarHost.OnWibnStart(true);   // Wibn's taskbar shows with it, even over a maximized window
+            // TEMPORARY (the menu sometimes doesn't show while Wibn counts it open): where it is and whether it came in front.
+            var fg = GetForegroundWindow();
+            TaskbarDiag.Log($"Wibn's Start menu shown: at {Left:0},{Top:0} {ActualWidth:0}x{ActualHeight:0}, visible {IsVisible}, in front {(fg == hwnd ? "yes" : "no: " + ClassOf(fg))}");
         }
 
         /// <summary>Next to Windows' taskbar on the screen the mouse is on, in the middle.</summary>
@@ -310,9 +327,10 @@ namespace WinPlus
             _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(24, 0, d) { EasingFunction = ease });
         }
 
-        public void HideIt()
+        public void HideIt(string why = "")
         {
             if (!_open && !IsVisible) return;
+            TaskbarDiag.Log($"Wibn's Start menu closes: {why} (it was {(_open ? "open" : "closing")}, visible {IsVisible})");
             _open = false;
             TaskbarHost.OnWibnStart(false);
             _follow.Stop();
@@ -338,7 +356,7 @@ namespace WinPlus
         /// <summary>Closes it, then does what was picked (an app opens over a closed menu, not behind it).</summary>
         private void Run(Action what)
         {
-            HideIt();
+            HideIt("something in it was picked");
             try { what(); }
             catch (Exception ex) { CrashLog.Write("start menu", ex); }
         }
@@ -354,7 +372,13 @@ namespace WinPlus
                 else return;   // its own tooltips and popups
             }
             _closedAt = DateTime.Now;
-            HideIt();
+            HideIt($"a click outside it ({ClassOf(top)})");
+        }
+
+        private static string ClassOf(IntPtr hwnd)
+        {
+            var sb = new System.Text.StringBuilder(64);
+            return hwnd != IntPtr.Zero && GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "?";
         }
 
         // ---- Keys --------------------------------------------------------------------------------------
@@ -367,7 +391,7 @@ namespace WinPlus
                 if (_powerTray != null) ClosePower();
                 else if (_letters != null) CloseLetters();
                 else if (_search.Text.Length > 0) _search.Text = "";
-                else HideIt();
+                else HideIt("Esc");
                 return;
             }
             if (_search.Text.Length == 0) return;
@@ -641,28 +665,48 @@ namespace WinPlus
             var found = AppActions.Resolve(app.Path);
             List<AppActions.Recent> recent = new();
             try { recent = AppActions.RecentFiles(AppActions.IdsOf(found).ToList()); } catch (Exception ex) { CrashLog.Write("start menu recent", ex); }
-            if (AppActions.RecentMenu(recent, found.Exe, HideIt) is { } sub)
+            if (AppActions.RecentMenu(recent, found.Exe, () => HideIt("a recent file was picked")) is { } sub)
             {
                 cm.Items.Add(sub);
                 cm.Items.Add(new Separator());
             }
+            // Like Windows 11's: moving it among the pins, then pin / unpin, then what it runs and where it is,
+            // the taskbar, and removing it.
             if (pinned)
             {
-                cm.Items.Add(Item("", Lang.T("شيل من ابدأ"), () => { StartMenu.Unpin(app.Path); FillPins(); }));
-                if (StartMenu.Pins.FindIndex(p => string.Equals(p, app.Path, StringComparison.OrdinalIgnoreCase)) > 0)
-                    cm.Items.Add(Item("", Lang.T("انقله للأول"), () => { StartMenu.MovePin(app.Path, 0); FillPins(); }));
+                int at = StartMenu.Pins.FindIndex(p => string.Equals(p, app.Path, StringComparison.OrdinalIgnoreCase));
+                int count = StartMenu.Pins.Count;
+                if (at > 0)
+                {
+                    cm.Items.Add(Item("\uE74A", Lang.T("انقله للأول"), () => { StartMenu.MovePin(app.Path, 0); FillPins(); }));
+                    cm.Items.Add(Item("\uE72B", Lang.T("حرّكه لليسار"), () => { StartMenu.MovePin(app.Path, at - 1); FillPins(); }));
+                }
+                if (at >= 0 && at < count - 1)
+                    cm.Items.Add(Item("\uE72A", Lang.T("حرّكه لليمين"), () => { StartMenu.MovePin(app.Path, at + 1); FillPins(); }));
+                cm.Items.Add(Item("\uE77A", Lang.T("شيل من ابدأ"), () => { StartMenu.Unpin(app.Path); FillPins(); }));
             }
-            else cm.Items.Add(Item("", Lang.T("ثبّت في ابدأ"), () => { StartMenu.Pin(app.Path); FillPins(); }));
+            else cm.Items.Add(Item("\uE718", Lang.T("ثبّت في ابدأ"), () => { StartMenu.Pin(app.Path); FillPins(); }));
+            cm.Items.Add(new Separator());
             string? shortcutOrProgram = found.Lnk ?? found.Exe;
             if (StartMenu.IsDesktopApp(app.Path) || shortcutOrProgram != null)
-                cm.Items.Add(Item("", Lang.T("شغّل كمسؤول"), () => Run(() => { if (shortcutOrProgram != null) AppActions.RunAsAdmin(shortcutOrProgram); else StartMenu.LaunchAsAdmin(app.Path); })));
+                cm.Items.Add(Item("\uE7EF", Lang.T("شغّل كمسؤول"), () => Run(() => { if (shortcutOrProgram != null) AppActions.RunAsAdmin(shortcutOrProgram); else StartMenu.LaunchAsAdmin(app.Path); })));
             // Like Windows: its shortcut in the Start menu's folder, or the program itself when it has none.
             if (shortcutOrProgram != null)
-                cm.Items.Add(Item("", Lang.T("افتح مكان الملف"), () => Run(() => AppActions.OpenLocation(shortcutOrProgram))));
+                cm.Items.Add(Item("\uE838", Lang.T("افتح مكان الملف"), () => Run(() => AppActions.OpenLocation(shortcutOrProgram))));
             if (shortcutOrProgram != null)
-                cm.Items.Add(Item("", Lang.T("الخصائص"), () => Run(() => AppActions.Properties(shortcutOrProgram))));
+                cm.Items.Add(Item("\uE946", Lang.T("الخصائص"), () => Run(() => AppActions.Properties(shortcutOrProgram))));
+            // Wibn's taskbar (when it's on): pinned there or not.
+            if (TaskbarSettings.Enabled)
+            {
+                cm.Items.Add(new Separator());
+                string forBar = shortcutOrProgram ?? app.Path;
+                if (TaskbarApps.IsPinnedFile(forBar))
+                    cm.Items.Add(Item("\uE77A", Lang.T("شيل من التاسك بار"), () => TaskbarApps.UnpinFile(forBar)));
+                else
+                    cm.Items.Add(Item("\uE718", Lang.T("ثبّت في التاسك بار"), () => TaskbarApps.PinFile(forBar)));
+            }
             cm.Items.Add(new Separator());
-            cm.Items.Add(Item("", Lang.T("احذف البرنامج…"), () => Run(() => (Application.Current as WinPlus.App)?.ShowPage("uninstall"))));
+            cm.Items.Add(Item("\uE74D", Lang.T("احذف البرنامج…"), () => Run(() => (Application.Current as WinPlus.App)?.ShowPage("uninstall"))));
             GlassMenu.OpenMenu(cm);
         }
 
@@ -767,7 +811,7 @@ namespace WinPlus
         {
             _card.Background = WidgetTheme.Fill;
             _card.BorderBrush = PlainEdge;
-            SetLightBehind(!Glass.On && UiLook.Lightness(WidgetTheme.Color) > 0.6);
+            SetLightBehind(WidgetTheme.IsLight);
         }
 
         private void SetLightBehind(bool light)
@@ -785,5 +829,7 @@ namespace WinPlus
 
         [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     }
 }

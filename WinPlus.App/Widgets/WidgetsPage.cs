@@ -27,43 +27,7 @@ namespace WinPlus
             Children.Add(Row(tab, "\uE8A1", Lang.T("لسان سطح المكتب"),
                 Lang.F("وصّل الماوس لطرف الشاشة اليسار فوق التاسك بار ويطلع لسان، اضغطه وتشوف كل ملفات سطح المكتب. أو {0} من أي مكان", DesktopCorner.HotkeyText)));
 
-            // The one color of the widgets and the island (the island's own page has its switch).
-            var color = new ComboBox { Width = 170, VerticalAlignment = VerticalAlignment.Center };
-            var presets = WidgetTheme.Presets;
-            foreach (var (name, _) in presets) color.Items.Add(name);
-            color.SelectedIndex = System.Array.FindIndex(presets, p => p.color == WidgetTheme.Color);
-            color.SelectionChanged += (_, _) => { if (color.SelectedIndex >= 0) WidgetTheme.Color = presets[color.SelectedIndex].color; };
-            Children.Add(Row(color, "\uE790", Lang.T("لون الويدجتس والجزيرة وقائمة ابدأ"), Lang.T("لون واحد للويدجتس والجزيرة العائمة وقائمة ابدأ حقت Wibn، يتغير فيهم كلهم مع بعض")));
-
-            var glassOn = new CheckBox { Style = St("Switch"), IsChecked = Glass.On };
-            glassOn.Click += (_, _) => Glass.On = glassOn.IsChecked == true;
-            Children.Add(Row(glassOn, "\uE91B", Lang.T("الأسود المطفي"),
-                Lang.T("الويدجتس والتاسك بار والجزيرة أسود مطفي")));
-
-            // How see-through the black is, live as the slider moves.
-            var clear = new PillSlider((Brush)Application.Current.FindResource("Line"), Brushes.White, Brushes.White) { Width = 170, Value = Glass.Clear, VerticalAlignment = VerticalAlignment.Center };
-            var clearText = new TextBlock { Text = Glass.Clear + "%", Style = St("RowDesc"), MinWidth = 40, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            clear.Moved += () => { int v = (int)Math.Round(clear.Value); if (v == Glass.Clear) return; Glass.Clear = v; clearText.Text = v + "%"; };
-            var clearBox = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = Lang.Flow };
-            clearBox.Children.Add(clear);
-            clearBox.Children.Add(clearText);
-            Children.Add(Row(clearBox, "\uE706", Lang.T("شفافية الأسود"),
-                Lang.T("0% أسود كامل، وكل ما زادت يبين اللي وراه أكثر")));
-
-            var blur = new CheckBox { Style = St("Switch"), IsChecked = Glass.Blur };
-            blur.Click += (_, _) => Glass.Blur = blur.IsChecked == true;
-            Children.Add(Row(blur, "\uE91B", Lang.T("تغبيش اللي وراها"),
-                Lang.T("تغبيش ويندوز نفسه، فيطلع في الستريم. يبان لما تكون الشفافية أكثر من 0%، وكل ما زادت الشفافية بان التغبيش أكثر")));
-
-            // How strong the blur is, live as the slider moves.
-            var more = new PillSlider((Brush)Application.Current.FindResource("Line"), Brushes.White, Brushes.White) { Width = 170, Value = Glass.BlurMore, VerticalAlignment = VerticalAlignment.Center };
-            var moreText = new TextBlock { Text = Glass.BlurMore + "%", Style = St("RowDesc"), MinWidth = 40, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            more.Moved += () => { int v = (int)Math.Round(more.Value); if (v == Glass.BlurMore) return; Glass.BlurMore = v; moreText.Text = v + "%"; };
-            var moreBox = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = Lang.Flow };
-            moreBox.Children.Add(more);
-            moreBox.Children.Add(moreText);
-            Children.Add(Row(moreBox, "\uE91B", Lang.T("قوة التغبيش"),
-                Lang.T("0% تغبيش ويندوز بس، وكل ما زادت تغبش أكثر")));
+            // Their color, see-through amount and blur: on the Theme page (one look for everything Wibn draws).
 
             Children.Add(new TextBlock { Text = Lang.T("أضف ويدجت"), Style = St("Section"), FontSize = 18, Margin = new Thickness(2, 24, 0, 8) });
             foreach (var kind in DeskWidgets.Kinds)

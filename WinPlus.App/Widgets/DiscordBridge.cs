@@ -32,6 +32,15 @@ namespace WinPlus
             [JsonPropertyName("speaking")] public bool Speaking { get; set; }
             [JsonPropertyName("muted")] public bool Muted { get; set; }
             [JsonPropertyName("deafened")] public bool Deafened { get; set; }
+            // Their sound for you, and what you may do to them in the room (as Discord's own right-click on them).
+            [JsonPropertyName("localMuted")] public bool LocalMuted { get; set; }
+            [JsonPropertyName("soundboardMuted")] public bool SoundboardMuted { get; set; }
+            [JsonPropertyName("volume")] public int Volume { get; set; } = 100;   // 0..200, 100 as it comes
+            [JsonPropertyName("serverMuted")] public bool ServerMuted { get; set; }
+            [JsonPropertyName("serverDeafened")] public bool ServerDeafened { get; set; }
+            [JsonPropertyName("canMute")] public bool CanMute { get; set; }
+            [JsonPropertyName("canDeafen")] public bool CanDeafen { get; set; }
+            [JsonPropertyName("canMove")] public bool CanMove { get; set; }
         }
 
         public sealed class Room
@@ -190,6 +199,15 @@ namespace WinPlus
         public static void Stream(Source s) => Send(new { type = "stream", id = s.Id, name = s.Name });
         public static void StopStream() => Send(new { type = "stopstream" });
         public static void Message(string text) { if (!string.IsNullOrWhiteSpace(text)) Send(new { type = "send", text }); }
+
+        // Someone in the room (a right-click on them in the island):
+        public static void LocalMute(string id) => Send(new { type = "localmute", id });
+        public static void SoundboardMute(string id) => Send(new { type = "soundboardmute", id });
+        public static void Volume(string id, int value) => Send(new { type = "volume", id, value });
+        public static void ServerMute(string id, bool on) => Send(new { type = "servermute", id, on });
+        public static void ServerDeafen(string id, bool on) => Send(new { type = "serverdeafen", id, on });
+        public static void Disconnect(string id) => Send(new { type = "disconnect", id });
+        public static void OpenDm(string id) => Send(new { type = "dm", id });
 
         private static void Send(object command)
         {

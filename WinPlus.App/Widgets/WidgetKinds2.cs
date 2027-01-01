@@ -1223,11 +1223,12 @@ namespace WinPlus
                 double side = Math.Min(W * 0.34, H * 1.1), fs = Math.Clamp(side / 7, 10, 18);
                 root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(side) });
                 root.ColumnDefinitions.Add(new ColumnDefinition());
-                var day = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                var day = new StackPanel { Width = side };
                 day.Children.Add(new TextBlock { Text = CalText.Weekday(today.DayOfWeek), Foreground = Accent, FontSize = fs, FontWeight = FontWeights.SemiBold });
                 day.Children.Add(new TextBlock { Text = cal.GetDayOfMonth(today).ToString(), Foreground = TextMain, FontSize = fs * 3, FontWeight = FontWeights.Bold, Margin = new Thickness(0, -6, 0, -6) });
                 day.Children.Add(new TextBlock { Text = monthName, Foreground = TextSoft, FontSize = fs * 0.85, TextWrapping = TextWrapping.Wrap });
-                root.Children.Add(day);
+                // Today's weekday, number and month stacked: as small as it needs to be to fit the height (it never runs over the month).
+                root.Children.Add(new Viewbox { Child = day, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = H, VerticalAlignment = VerticalAlignment.Center });
                 var month = Month(today, cal, W - side - 8, H);
                 month.Margin = new Thickness(8, 0, 0, 0);
                 Grid.SetColumn(month, 1);
@@ -1365,7 +1366,7 @@ namespace WinPlus
         private readonly Grid _days = new();
         private readonly TextBlock _title = new();
         private readonly StackPanel _list = new();
-        private static readonly string[] ColorChoices = { "#4C8DFF", "#30D158", "#FFCC00", "#FF9F0A", "#FF453A", "#BF5AF2" };
+        private const string FirstColor = "#4C8DFF";   // a new appointment's color until another is picked
 
         public static void Open(bool hijri)
         {
@@ -1508,20 +1509,13 @@ namespace WinPlus
             foreach (var (label, min) in new[] { (Lang.T("بدون تنبيه"), -1), (Lang.T("وقته"), 0), (Lang.T("قبل 10 دقايق"), 10), (Lang.T("قبل ساعة"), 60), (Lang.T("قبل يوم"), 1440) })
                 before.Items.Add(new ComboBoxItem { Content = label, Tag = min });
             before.SelectedIndex = 2;
-            string color = ColorChoices[0];
+            // The appointment's color: a dot that opens the color wheel.
+            string color = FirstColor;
             var colors = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
-            void PaintColors()
-            {
-                colors.Children.Clear();
-                foreach (var c in ColorChoices)
-                {
-                    string cc = c;
-                    var dot = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = B(c), Margin = new Thickness(0, 0, 6, 0), Cursor = Cursors.Hand, BorderBrush = Brushes.White, BorderThickness = new Thickness(c == color ? 2 : 0) };
-                    dot.MouseLeftButtonUp += (_, _) => { color = cc; PaintColors(); };
-                    colors.Children.Add(dot);
-                }
-            }
-            PaintColors();
+            colors.Children.Add(ColorPickerWindow.Swatch(
+                () => (Color)ColorConverter.ConvertFromString(color),
+                c => color = $"#{c.R:X2}{c.G:X2}{c.B:X2}"));
+            colors.Children.Add(new TextBlock { Text = Lang.T("لون الموعد"), Foreground = B("#A0A3AA"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             var save = new Button { Content = Lang.T("أضف"), Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(6, 0, 0, 0) };
             save.Click += (_, _) =>
             {

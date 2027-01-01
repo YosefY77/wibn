@@ -6,13 +6,16 @@
 import { getIntlMessage, sendMessage } from "@utils/discord";
 import definePlugin from "@utils/types";
 import { findByPropsLazy, findStoreLazy } from "@webpack";
-import { ChannelStore, FluxDispatcher, GuildStore, MediaEngineStore, MessageActions, MessageStore, PresenceStore, SelectedChannelStore, UserStore, VoiceStateStore } from "@webpack/common";
+import { ChannelStore, FluxDispatcher, GuildStore, MediaEngineStore, MessageActions, MessageStore, PermissionsBits, PermissionStore, PresenceStore, RestAPI, SelectedChannelStore, UserStore, VoiceStateStore } from "@webpack/common";
 
 const VoiceActions = findByPropsLazy("toggleSelfMute", "toggleSelfDeaf");
 const ChannelActions = findByPropsLazy("disconnect", "selectVoiceChannel");
 const ReadStateStore = findStoreLazy("ReadStateStore");
 const StreamingStore = findStoreLazy("ApplicationStreamingStore");
 const CallActions = findByPropsLazy("stopRinging", "ring");
+// Someone's sound for you only (muted, louder, quieter), as Discord's own right-click on them.
+const AudioActions = findByPropsLazy("toggleLocalMute", "setLocalVolume");
+const PrivateChannels = findByPropsLazy("openPrivateChannel");
 
 /** A line in Wibn's log (what went wrong here, so it can be fixed: Discord's console isn't seen). */
 function report(text: string) {
@@ -134,6 +137,29 @@ function stopStream() {
     setTimeout(() => { if (isStreaming()) report("stop stream: still streaming 2 s after STREAM_STOP (" + key + ")"); }, 2000);
 }
 
+/** Whether their soundboard sounds are muted for you (Discord's store for it, where this Discord has it). */
+function soundboardMuted(userId: string): boolean {
+    try {
+        const store: any = MediaEngineStore;
+        if (typeof store.isLocalSoundboardMuted === "function") return !!store.isLocalSoundboardMuted(userId);
+        const mutes = store.getLocalSoundboardMutes?.() ?? store.getSettings?.()?.localSoundboardMutes;
+        return Array.isArray(mutes) ? mutes.includes(userId) : !!(mutes && mutes[userId]);
+    } catch { return false; }
+}
+
+function can(permission: bigint, channel: any): boolean {
+    try { return PermissionStore.can(permission, channel); } catch { return false; }
+}
+
+/** Something done to someone in the room as the server's moderator would (mute, deafen, move out): Discord's own API. */
+function moderate(userId: string, body: any, what: string) {
+    const channelId = SelectedChannelStore.getVoiceChannelId();
+    const guildId = channelId ? ChannelStore.getChannel(channelId)?.guild_id : null;
+    if (!guildId || !userId) return;
+    RestAPI.patch({ url: `/guilds/${guildId}/members/${userId}`, body })
+        .catch((e: any) => report(`${what} failed: ` + String(e?.body?.message ?? e?.message ?? e)));
+}
+
 /** What Wibn shows: you, the voice room (if you're in one), the people in it. */
 function snapshot() {
     const me = UserStore.getCurrentUser();
@@ -153,6 +179,15 @@ function snapshot() {
             speaking: speaking.has(s.userId),
             muted: !!(s.selfMute || s.mute),
             deafened: !!(s.selfDeaf || s.deaf),
+            // For Wibn's right-click on them: their sound for you, and what you're allowed to do to them in the room.
+            localMuted: !!MediaEngineStore.isLocalMute?.(s.userId),
+            soundboardMuted: soundboardMuted(s.userId),
+            volume: Math.round(MediaEngineStore.getLocalVolume?.(s.userId) ?? 100),
+            serverMuted: !!s.mute,
+            serverDeafened: !!s.deaf,
+            canMute: !!(guildId && channel && can(PermissionsBits.MUTE_MEMBERS, channel)),
+            canDeafen: !!(guildId && channel && can(PermissionsBits.DEAFEN_MEMBERS, channel)),
+            canMove: !!(guildId && channel && can(PermissionsBits.MOVE_MEMBERS, channel)),
         };
     });
 
@@ -237,6 +272,14 @@ function readAll() {
  * A message to you alone (someone mentioned you by name, not @everyone or a role; or wrote to you in a DM):
  * Wibn's island shows it, with a box to reply.
  */
+/** That chat is the one open in Discord, and Discord's window is showing (in front, or at least not minimized). */
+function chatOpenOnScreen(channelId: string): boolean {
+    try {
+        if (SelectedChannelStore.getChannelId() !== channelId) return false;
+        return document.hasFocus() || document.visibilityState === "visible";
+    } catch { return false; }
+}
+
 function notifyIfForMe(message: any, channelId: string) {
     const me = UserStore.getCurrentUser();
     if (!me || !message?.author || message.author.id === me.id) return;
@@ -244,6 +287,9 @@ function notifyIfForMe(message: any, channelId: string) {
     const dm = channel?.type === 1;   // a DM (not a group)
     const mentioned = Array.isArray(message.mentions) && message.mentions.some((u: any) => (u?.id ?? u) === me.id);
     if (!dm && !mentioned) return;
+    // The chat is open in Discord and Discord is on the screen: you're reading it there, no notice in Wibn
+    // (only once you've gone to another chat, or Discord is minimized, as Discord itself does).
+    if (chatOpenOnScreen(channelId) && !notified.has(message.id)) return;
     const author = UserStore.getUser(message.author.id) ?? message.author;
     const guild: any = channel?.guild_id ? GuildStore.getGuild(channel.guild_id) : null;
     // Mentions written as their names; a message with only a picture or a file says so.
@@ -339,6 +385,18 @@ function run(command: any) {
             case "answer": if (command.channelId) { ChannelActions.selectVoiceChannel(String(command.channelId)); onCall(String(command.channelId), []); } break;
             case "decline": if (command.channelId) decline(String(command.channelId)); break;
             case "hello": pushRead(); break;
+            // Right-click on someone in the island:
+            case "localmute": if (command.id) AudioActions.toggleLocalMute(String(command.id)); break;
+            case "soundboardmute":
+                if (!command.id) break;
+                if (typeof AudioActions.toggleLocalSoundboardMute === "function") AudioActions.toggleLocalSoundboardMute(String(command.id));
+                else report("soundboard mute: this Discord has no toggleLocalSoundboardMute");
+                break;
+            case "volume": if (command.id) AudioActions.setLocalVolume(String(command.id), Math.max(0, Math.min(200, Number(command.value) || 0))); break;
+            case "servermute": moderate(String(command.id ?? ""), { mute: !!command.on }, "server mute"); break;
+            case "serverdeafen": moderate(String(command.id ?? ""), { deaf: !!command.on }, "server deafen"); break;
+            case "disconnect": moderate(String(command.id ?? ""), { channel_id: null }, "disconnect"); break;
+            case "dm": if (command.id) PrivateChannels.openPrivateChannel(String(command.id)); break;
         }
     } catch (e) { console.error("[WibnIsland]", e); }
     setTimeout(push, 120);
@@ -371,6 +429,9 @@ export default definePlugin({
             if (was !== speaking.has(userId)) push();
         },
         VOICE_STATE_UPDATES() { push(); },
+        AUDIO_TOGGLE_LOCAL_MUTE() { push(); },
+        AUDIO_SET_LOCAL_VOLUME() { push(); },
+        AUDIO_TOGGLE_LOCAL_SOUNDBOARD_MUTE() { push(); },
         VOICE_CHANNEL_SELECT({ channelId }: { channelId?: string; }) {
             speaking.clear(); loadChat(channelId); push();
             if (channelId && ringing.has(channelId)) onCall(channelId, []);   // answered in Discord: not ringing any more

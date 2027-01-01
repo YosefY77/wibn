@@ -59,7 +59,7 @@ namespace WinPlus
 
             parts.Children.Add(new TextBlock
             {
-                Text = Lang.T("لون الجزيرة وشفافيتها وتغبيشها من صفحة الويدجتس، عشان يكون شكل الويدجتس والتاسك بار والجزيرة واحد."),
+                Text = Lang.T("لون الجزيرة وشفافيتها وتغبيشها من صفحة الثيم، عشان يكون شكل الويدجتس والتاسك بار والجزيرة واحد."),
                 Style = St("RowDesc"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 18, 0, 0),
             });
             Children.Add(parts);

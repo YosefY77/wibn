@@ -21,6 +21,20 @@ namespace WinPlus
         [DllImport("kernel32.dll")]
         private static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
 
+        /// <summary>
+        /// Wibn writes its numbers with 0-9 (the Hijri dates too). WPF, by default, swaps them for Arabic-Indic digits
+        /// (٠١٢…) in Arabic text when Windows' region setting says to, but only as it draws, inside the font already
+        /// picked for them: Segoe UI Variable (most of Wibn's text) has no Arabic-Indic digits, so those numbers showed
+        /// as boxes. Every window, menu and tooltip draws the digits it's given.
+        /// </summary>
+        private static void LatinDigits()
+        {
+            static void Set(object sender) { if (sender is DependencyObject d) System.Windows.Media.NumberSubstitution.SetSubstitution(d, System.Windows.Media.NumberSubstitutionMethod.European); }
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, _) => Set(s)), true);
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ContextMenu), System.Windows.Controls.ContextMenu.OpenedEvent, new RoutedEventHandler((s, _) => Set(s)), true);
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ToolTip), System.Windows.Controls.ToolTip.OpenedEvent, new RoutedEventHandler((s, _) => Set(s)), true);
+        }
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
@@ -31,6 +45,8 @@ namespace WinPlus
             if (e.Args.Length == 0) SettingsTransfer.ApplyPending();
             Lang.Init(this);  // Arabic or English, before any window
             AccentColor.Init(this);   // the app's color (white, or the one picked), before any window
+            MenuCloser.Init();   // every right-click menu closes with a click outside it, also over other apps
+            LatinDigits();       // numbers drawn as they're written (0-9): no boxes where a font has no Arabic-Indic digits
             if (probe) BootProbe.Mark("settings brought in + language");
 
             // The Start menu's key helper (as admin, from its scheduled task), or setting it up / removing it:
@@ -250,6 +266,7 @@ namespace WinPlus
             DeskWidgets.Apply();     // the desktop widgets (after the taskbar: their grid stays above it)
             Island.Apply();          // the floating island at the top of the screen
             DesktopCorner.Apply();   // the desktop's tab on the left edge (with the widgets' feature)
+            DesktopMenu.Apply();     // the desktop's right-click menu in Wibn's look
             if (starting) BootProbe.Mark("  Start menu");
             MemoryTrim.StartIdle();
             if (Features.IsOn("discord")) DiscordTrim.Apply();   // Discord's memory it doesn't use, while it's not in front  // memory nothing uses goes back to Windows now and then

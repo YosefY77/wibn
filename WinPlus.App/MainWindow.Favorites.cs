@@ -29,7 +29,7 @@ namespace WinPlus
         private Dictionary<FrameworkElement, string> PageKeys => _pageKeys ??= new()
         {
             [PageDesktop] = "desktop", [PageBig] = "big", [PageTemp] = "temp", [PageDup] = "dup",
-            [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup", [PageUninstall] = "uninstall", [PageStartMenu] = "startmenu", [PageTaskbar] = "wibnbar", [PageWidgets] = "deskwidgets", [PageIsland] = "island",
+            [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup", [PageUninstall] = "uninstall", [PageStartMenu] = "startmenu", [PageTaskbar] = "wibnbar", [PageWidgets] = "deskwidgets", [PageIsland] = "island", [PageTheme] = "theme",
             [PageDownloads] = "downloads", [PageConvert] = "convert", [PageResize] = "resize", [PageCompress] = "compress",
             [PageAudioVideo] = "audiovideo", [PageVideoEdit] = "videoedit", [PageVideo] = "video", [PageCapture] = "capture",
             [PageSpecs] = "specs", [PageGame] = "game",

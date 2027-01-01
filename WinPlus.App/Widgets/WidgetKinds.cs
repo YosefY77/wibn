@@ -31,16 +31,23 @@ namespace WinPlus
         protected override FrameworkElement Build(int w, int h)
         {
             _rows.Clear();
-            double font = FontFor(w, h, 11);
-            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(w <= 2 ? 10 : 14) };
+            double margin = w <= 2 ? 10 : 14, below = h <= 2 ? 3 : 7;
+            // Four rows (a line of text and its bar) must fit the widget's height: a smaller widget gets smaller text.
+            double room = Dip(w, h).Height - 2 * margin;
+            double font = Math.Max(8, Math.Min(FontFor(w, h, 11), (room / 4 - 2 - below) / 1.7));
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(margin) };
             foreach (var name in new[] { Lang.T("المعالج"), Lang.T("الرام"), Lang.T("كرت الشاشة"), Lang.T("القرص") })
             {
-                var label = new TextBlock { Text = name, Foreground = TextSoft, FontSize = font };
-                var value = new TextBlock { Foreground = TextMain, FontSize = font, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right };
+                var label = new TextBlock { Text = name, Foreground = TextSoft, FontSize = font, TextTrimming = TextTrimming.CharacterEllipsis };
+                var value = new TextBlock { Foreground = TextMain, FontSize = font, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
+                // The name and the number side by side, each in its own column: the number keeps its width, the name gets the rest.
                 var top = new Grid();
+                top.ColumnDefinitions.Add(new ColumnDefinition());
+                top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Grid.SetColumn(value, 1);
                 top.Children.Add(label);
                 top.Children.Add(value);
-                var track = new Grid { Height = Math.Max(3, font * 0.32), Margin = new Thickness(0, 2, 0, h <= 2 ? 3 : 7) };
+                var track = new Grid { Height = Math.Max(3, font * 0.32), Margin = new Thickness(0, 2, 0, below) };
                 track.Children.Add(new Rectangle { Fill = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), RadiusX = 2, RadiusY = 2 });
                 var fill = new Rectangle { Fill = Accent, RadiusX = 2, RadiusY = 2, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
                 track.Children.Add(fill);
@@ -218,18 +225,23 @@ namespace WinPlus
         protected override FrameworkElement Build(int w, int h)
         {
             var (text, source) = Azkar[_index];
-            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(w <= 2 ? 10 : 16), FlowDirection = FlowDirection.RightToLeft };
-            var viewbox = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = (h * 64 + (h - 1) * 12) * 0.62 };
+            var size = Dip(w, h);
+            double margin = w <= 2 ? 10 : 16, sourceFont = FontFor(w, h, 10);
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(margin), FlowDirection = FlowDirection.RightToLeft };
+            // The dhikr gets what's left of the widget's real height after the source under it (it shrinks to fit that).
+            double textRoom = Math.Max(20, size.Height - 2 * margin - sourceFont * 1.4 - 6);
+            var viewbox = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = textRoom, MaxWidth = Math.Max(20, size.Width - 2 * margin) };
             viewbox.Child = new TextBlock
             {
                 Text = text, Foreground = TextMain, FontSize = FontFor(w, h, 15), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
                 FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), FontWeight = FontWeights.SemiBold,
-                MaxWidth = w * 64 + (w - 1) * 12 - 24,
+                MaxWidth = Math.Max(20, size.Width - 2 * margin),
             };
             stack.Children.Add(viewbox);
             stack.Children.Add(new TextBlock
             {
-                Text = source, Foreground = TextSoft, FontSize = FontFor(w, h, 10), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0),
+                Text = source, Foreground = TextSoft, FontSize = sourceFont, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(20, size.Width - 2 * margin),
             });
             var area = new Border { Background = Brushes.Transparent, Child = stack, Cursor = Cursors.Hand };
             area.MouseLeftButtonUp += (_, _) =>
@@ -427,11 +439,6 @@ namespace WinPlus
 
         private static readonly string[] Fonts = { "Segoe UI Variable Display", "Segoe UI", "Sakkal Majalla", "Arabic Typesetting", "Tahoma", "Arial", "Times New Roman", "Consolas" };
         private static readonly (string name, double size)[] Sizes = { ("صغير", 18), ("وسط", 28), ("كبير", 44), ("كبير جدًا", 64) };
-        private static readonly (string name, Color color)[] Colors =
-        {
-            ("أبيض", System.Windows.Media.Colors.White), ("أسود", Color.FromRgb(0x11, 0x11, 0x11)), ("أزرق", Color.FromRgb(0x0A, 0x84, 0xFF)),
-            ("أصفر", Color.FromRgb(0xFF, 0xD6, 0x0A)), ("أحمر", Color.FromRgb(0xFF, 0x45, 0x3A)), ("أخضر", Color.FromRgb(0x30, 0xD1, 0x58)),
-        };
 
         public TextWidget(WidgetData d, WidgetGrid g) : base(d, g) { }
 
@@ -526,8 +533,7 @@ namespace WinPlus
             }
             var size = new MenuItem { Header = Lang.T("حجم الخط") };
             foreach (var (name, value) in Sizes) { double v = value; size.Items.Add(Item(Lang.T(name), () => { Data.Set("size", v.ToString(System.Globalization.CultureInfo.InvariantCulture)); Changed(); }, check: Math.Abs(Size - v) < 0.5)); }
-            var color = new MenuItem { Header = Lang.T("اللون") };
-            foreach (var (name, value) in Colors) { var c = value; color.Items.Add(Item(Lang.T(name), () => { Data.Set("color", c.ToString()); Changed(); }, check: ColorOf == c)); }
+            var color = ColorPickerWindow.WheelItem(Lang.T("اللون"), ColorOf, c => { Data.Set("color", c.ToString()); Changed(); });
             menu.Items.Add(Item(Lang.T("اكتب"), StartEditFromMenu));
             menu.Items.Add(font);
             menu.Items.Add(align);

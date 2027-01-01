@@ -18,7 +18,7 @@ namespace WinPlus
         /// <summary>The groups and their pages, in the side menu's order.</summary>
         private static readonly (string Title, string Icon, string[] Keys)[] Groups =
         {
-            ("الشكل", "\uE771", new[] { "desktop", "startmenu", "wibnbar", "island", "deskwidgets", "wallpapers" }),
+            ("الشكل", "\uE771", new[] { "theme", "desktop", "startmenu", "wibnbar", "island", "deskwidgets", "wallpapers" }),
             ("الجهاز", "\uE7F8", new[] { "clean", "storage", "ram", "startup", "uninstall", "specs" }),
             ("الملفات والوسائط", "\uE8B7", new[] { "filetool", "video", "capture", "videoedit", "lock", "downloads" }),
             ("أدوات", "\uE90F", new[] { "hotkeys", "game", "discord" }),
@@ -34,6 +34,7 @@ namespace WinPlus
             "storage" => Lang.T("وش ماخذ مساحة جهازك: أكبر الملفات والمكررة"),
             "filetool" => Lang.T("حوّل الصيغة، غيّر الأبعاد أو صغّر الحجم"),
             "island" => Lang.T("المشغل والإشعارات والمنبه فوق الشاشة"),
+            "theme" => Lang.T("لون Wibn وشفافيته وتغبيشه"),
             "desktop" => Lang.T("لون التحديد ومؤشر الماوس"),
             "startmenu" => Lang.T("قائمة ابدأ أسهل وأوضح، وسرعة فتحها"),
             "wibnbar" => Lang.T("تاسك بار بشكل ويندوز أو الماك"),

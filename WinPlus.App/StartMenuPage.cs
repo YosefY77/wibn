@@ -42,7 +42,7 @@ namespace WinPlus
             Children.Add(Note("• " + Lang.T("كليك يمين على أي برنامج: ثبّته في ابدأ أو شيله، شغّله كمسؤول، أو احذفه.")));
             Children.Add(Note("• " + Lang.T("اضغط على أي حرف في \"كل البرامج\" وتنتقل لأي حرف ثاني بسرعة.")));
             Children.Add(Note("• " + Lang.T("لو قفلت Wibn، زر الويندوز يرجع يفتح قائمة ويندوز الأصلية على طول.")));
-            Children.Add(Note("• " + Lang.T("شكلها ولونها من إعدادات الزجاج والويدجتات.")));
+            Children.Add(Note("• " + Lang.T("شكلها ولونها من صفحة الثيم.")));
 
             IsVisibleChanged += (_, _) => { if (IsVisible) _ = RefreshAsync(); };
             _ = RefreshAsync();

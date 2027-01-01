@@ -90,6 +90,8 @@
                 <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" Background="Transparent">
                     <StackPanel x:Name="SideList">
                         <TextBlock Style="{StaticResource SideGroup}" Tag="ui" Text="{local:Tr 'الشكل'}"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE790;"
+                                     Content="{local:Tr 'الثيم'}" CommandParameter="theme" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7F4;"
                                      Content="{local:Tr 'سطح المكتب'}" CommandParameter="desktop" Checked="OnNavChanged"/>
                         <RadioButton Style="{StaticResource SideItem}" Tag="&#xE782;"
@@ -265,6 +267,15 @@
                     <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'قائمة ابدأ'}"/>
                     <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'قائمة ابدأ خاصة بـWibn: تكتب وتطلع لك البرامج، المثبتة فوق، وكل البرامج من الألف للياء.'}"/>
                     <ContentControl x:Name="StartMenuHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- The theme: Wibn's color, transparency and blur (built when opened) -->
+            <ScrollViewer x:Name="PageTheme" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'الثيم'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'لون Wibn وشفافيته وتغبيشه، لكل شي مع بعض: الويدجتس والجزيرة والتاسك بار وقائمة ابدأ.'}"/>
+                    <ContentControl x:Name="ThemeHost"/>
                 </StackPanel>
             </ScrollViewer>
 

@@ -4,12 +4,13 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace WinPlus
 {
     /// <summary>
-    /// Inline HSV color picker: a saturation/brightness square, a hue bar and
-    /// a hex box. Raises ColorChanged (0xFFRRGGBB) while the user picks.
+    /// Inline color wheel: hue around the wheel and saturation from its middle (white) to its edge, a brightness
+    /// bar under it, a hex box and an eyedropper. Raises ColorChanged (0xFFRRGGBB) while the user picks.
     /// </summary>
     public partial class ColorPicker : UserControl
     {
@@ -22,6 +23,7 @@ namespace WinPlus
         {
             InitializeComponent();
             DropperButton.ToolTip = Lang.T("التقط لون من الشاشة");
+            Wheel.Source = _wheelPicture ??= WheelPicture((int)WheelArea.Width);
             UpdateVisuals();
         }
 
@@ -41,46 +43,73 @@ namespace WinPlus
 
         // ---- Mouse --------------------------------------------------------
 
-        private void OnSvDown(object sender, MouseButtonEventArgs e)
+        private static BitmapSource? _wheelPicture;   // the same for every picker
+
+        private void OnWheelDown(object sender, MouseButtonEventArgs e)
         {
-            SvArea.CaptureMouse();
-            PickSv(e.GetPosition(SvArea));
+            WheelArea.CaptureMouse();
+            PickWheel(e.GetPosition(WheelArea));
         }
 
-        private void OnSvMove(object sender, MouseEventArgs e)
+        private void OnWheelMove(object sender, MouseEventArgs e)
         {
-            if (SvArea.IsMouseCaptured) PickSv(e.GetPosition(SvArea));
+            if (WheelArea.IsMouseCaptured) PickWheel(e.GetPosition(WheelArea));
         }
 
-        private void OnSvUp(object sender, MouseButtonEventArgs e) => SvArea.ReleaseMouseCapture();
+        private void OnWheelUp(object sender, MouseButtonEventArgs e) => WheelArea.ReleaseMouseCapture();
 
-        private void OnHueDown(object sender, MouseButtonEventArgs e)
+        private void OnValueDown(object sender, MouseButtonEventArgs e)
         {
-            HueArea.CaptureMouse();
-            PickHue(e.GetPosition(HueArea));
+            ValueArea.CaptureMouse();
+            PickValue(e.GetPosition(ValueArea));
         }
 
-        private void OnHueMove(object sender, MouseEventArgs e)
+        private void OnValueMove(object sender, MouseEventArgs e)
         {
-            if (HueArea.IsMouseCaptured) PickHue(e.GetPosition(HueArea));
+            if (ValueArea.IsMouseCaptured) PickValue(e.GetPosition(ValueArea));
         }
 
-        private void OnHueUp(object sender, MouseButtonEventArgs e) => HueArea.ReleaseMouseCapture();
+        private void OnValueUp(object sender, MouseButtonEventArgs e) => ValueArea.ReleaseMouseCapture();
 
-        private void PickSv(Point p)
+        private void PickWheel(Point p)
         {
-            _s = Math.Clamp(p.X / Math.Max(1, SvArea.ActualWidth), 0, 1);
-            _v = 1 - Math.Clamp(p.Y / Math.Max(1, SvArea.ActualHeight), 0, 1);
+            double r = WheelArea.ActualWidth / 2;
+            double dx = p.X - r, dy = r - p.Y;
+            _s = Math.Min(1, Math.Sqrt(dx * dx + dy * dy) / Math.Max(1, r));
+            _h = (Math.Atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+            // At black a hue shows nothing: picking on the wheel then gives the color at full brightness.
+            if (_v < 0.02) _v = 1;
             UpdateVisuals();
             ColorChanged?.Invoke(Color);
         }
 
-        private void PickHue(Point p)
+        private void PickValue(Point p)
         {
-            _h = Math.Clamp(p.X / Math.Max(1, HueArea.ActualWidth), 0, 1) * 360;
-            if (_h >= 360) _h = 359.99;
+            _v = Math.Clamp(p.X / Math.Max(1, ValueArea.ActualWidth), 0, 1);
             UpdateVisuals();
             ColorChanged?.Invoke(Color);
+        }
+
+        /// <summary>The wheel at full brightness (red at the right, going up through yellow, green…); the brightness darkens it over the top.</summary>
+        private static BitmapSource WheelPicture(int size)
+        {
+            int px = size * 2;   // sharp on high-DPI screens
+            var bmp = new WriteableBitmap(px, px, 192, 192, PixelFormats.Bgra32, null);
+            var pixels = new int[px * px];
+            double c = px / 2.0;
+            for (int y = 0; y < px; y++)
+                for (int x = 0; x < px; x++)
+                {
+                    double dx = x + 0.5 - c, dy = c - (y + 0.5), d = Math.Sqrt(dx * dx + dy * dy) / c;
+                    if (d > 1) continue;
+                    double h = (Math.Atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+                    var col = HsvToRgb(h, d, 1);
+                    int alpha = d > 0.985 ? (int)Math.Clamp((1 - d) / 0.015 * 255, 0, 255) : 255;   // a smooth edge
+                    pixels[y * px + x] = (alpha << 24) | (col.R << 16) | (col.G << 8) | col.B;
+                }
+            bmp.WritePixels(new Int32Rect(0, 0, px, px), pixels, px * 4, 0);
+            bmp.Freeze();
+            return bmp;
         }
 
         private void OnAreaSizeChanged(object sender, SizeChangedEventArgs e) => UpdateVisuals();
@@ -135,14 +164,18 @@ namespace WinPlus
         private void UpdateVisuals()
         {
             var color = HsvToRgb(_h, _s, _v);
-            HueLayer.Background = new SolidColorBrush(HsvToRgb(_h, 1, 1));
-            HueThumb.Fill = new SolidColorBrush(HsvToRgb(_h, 1, 1));
-            SvThumb.Fill = new SolidColorBrush(color);
+            var full = HsvToRgb(_h, _s, 1);
+            Shade.Opacity = 1 - _v;   // the wheel as dark as the color
+            ValueBar.Background = new LinearGradientBrush(Colors.Black, full, 0);
+            ValueThumb.Fill = new SolidColorBrush(color);
+            WheelThumb.Fill = new SolidColorBrush(color);
+            WheelThumb.Stroke = _v > 0.6 && _s < 0.35 ? Brushes.Black : Brushes.White;   // seen on the white middle too
             Preview.Background = new SolidColorBrush(color);
 
-            Canvas.SetLeft(SvThumb, _s * SvArea.ActualWidth - SvThumb.Width / 2);
-            Canvas.SetTop(SvThumb, (1 - _v) * SvArea.ActualHeight - SvThumb.Height / 2);
-            Canvas.SetLeft(HueThumb, _h / 360 * HueArea.ActualWidth - HueThumb.Width / 2);
+            double radius = WheelArea.Width / 2, angle = _h * Math.PI / 180;
+            Canvas.SetLeft(WheelThumb, radius + _s * radius * Math.Cos(angle) - WheelThumb.Width / 2);
+            Canvas.SetTop(WheelThumb, radius - _s * radius * Math.Sin(angle) - WheelThumb.Height / 2);
+            Canvas.SetLeft(ValueThumb, _v * ValueArea.ActualWidth - ValueThumb.Width / 2);
 
             if (!HexBox.IsKeyboardFocused)
             {

@@ -398,7 +398,7 @@ namespace WinPlus
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 RenderTransform = _slide,
             };
-            if (!Glass.On && UiLook.Lightness(WidgetTheme.Color) > 0.6) _ink.Color = Color.FromRgb(0x1C, 0x1C, 0x1E);
+            if (WidgetTheme.IsLight) _ink.Color = Color.FromRgb(0x1C, 0x1C, 0x1E);
             Content = new Grid { Background = Brushes.Transparent, Children = { _tab } };
             // Windows' blur behind it (if on), following its slide.
             Backdrop.For(this, () => new[] { Backdrop.Box(_tab, 10) })?.Watch(_slide);

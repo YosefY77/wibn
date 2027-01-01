@@ -318,6 +318,7 @@ namespace WinPlus
         private WidgetsPage? _widgetsPage;
         private CapturePage? _capturePage;
         private IslandPage? _islandPage;
+        private ThemePage? _themePage;
         private SpecsPage? _specsPage;
         private GameModePage? _gamePage;
         private AnimationsPage? _animPage;
@@ -325,7 +326,7 @@ namespace WinPlus
 
         private FrameworkElement[] AllPages => new FrameworkElement[]
         {
-            PageHome, PageDesktop, PageBig, PageTemp, PageDup, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageTaskbar, PageWidgets, PageIsland, PageDownloads, PageConvert, PageResize, PageCompress, PageAudioVideo, PageVideoEdit, PageVideo, PageCapture, PageSpecs, PageGame, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
+            PageHome, PageDesktop, PageBig, PageTemp, PageDup, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageTaskbar, PageWidgets, PageIsland, PageTheme, PageDownloads, PageConvert, PageResize, PageCompress, PageAudioVideo, PageVideoEdit, PageVideo, PageCapture, PageSpecs, PageGame, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
         };
 
         private void OnNavChanged(object sender, RoutedEventArgs e)
@@ -354,6 +355,7 @@ namespace WinPlus
                 "wibnbar" => Build(PageTaskbar, () => TaskbarHostPage.Content = _taskbarPage ??= new TaskbarPage()),
                 "deskwidgets" => Build(PageWidgets, () => WidgetsHostPage.Content = _widgetsPage ??= new WidgetsPage()),
                 "island" => Build(PageIsland, () => IslandHostPage.Content = _islandPage ??= new IslandPage()),
+                "theme" => Build(PageTheme, () => ThemeHost.Content = _themePage ??= new ThemePage()),
                 "downloads" => Build(PageDownloads, () => DownloadsHost.Content = _downloadsPage ??= new DownloadsPage()),
                 "convert" => Build(PageConvert, () => ConvertHost.Content = _convertPage ??= new ConvertPage()),
                 "resize" => Build(PageResize, () => ResizeHost.Content = _resizePage ??= new ToolPage(MediaTools.Mode.Resize)),

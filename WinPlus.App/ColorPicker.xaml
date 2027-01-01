@@ -3,29 +3,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FlowDirection="LeftToRight">
     <StackPanel>
-        <!-- Saturation (left → right) and brightness (top → bottom) -->
-        <Grid x:Name="SvArea" Height="160" Cursor="Cross" Background="Transparent"
-              MouseLeftButtonDown="OnSvDown" MouseMove="OnSvMove" MouseLeftButtonUp="OnSvUp"
-              SizeChanged="OnAreaSizeChanged">
-            <Border x:Name="HueLayer" CornerRadius="8" Background="Red"/>
-            <Border CornerRadius="8">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                        <GradientStop Color="#FFFFFFFF" Offset="0"/>
-                        <GradientStop Color="#00FFFFFF" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
-            <Border CornerRadius="8" BorderBrush="#33FFFFFF" BorderThickness="1">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00000000" Offset="0"/>
-                        <GradientStop Color="#FF000000" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
+        <!-- The wheel: every hue around it, white in the middle to full color at the edge; darker with the bar under it -->
+        <Grid x:Name="WheelArea" Width="200" Height="200" HorizontalAlignment="Center" Cursor="Cross" Background="Transparent"
+              MouseLeftButtonDown="OnWheelDown" MouseMove="OnWheelMove" MouseLeftButtonUp="OnWheelUp">
+            <Image x:Name="Wheel" Width="200" Height="200" IsHitTestVisible="False"/>
+            <Ellipse x:Name="Shade" Fill="Black" IsHitTestVisible="False"/>
+            <Ellipse Stroke="#33FFFFFF" StrokeThickness="1" IsHitTestVisible="False"/>
             <Canvas IsHitTestVisible="False" ClipToBounds="False">
-                <Ellipse x:Name="SvThumb" Width="16" Height="16" Stroke="White" StrokeThickness="2.5">
+                <Ellipse x:Name="WheelThumb" Width="16" Height="16" Stroke="White" StrokeThickness="2.5">
                     <Ellipse.Effect>
                         <DropShadowEffect BlurRadius="6" ShadowDepth="0" Opacity="0.7"/>
                     </Ellipse.Effect>
@@ -33,25 +18,13 @@
             </Canvas>
         </Grid>
 
-        <!-- Hue -->
-        <Grid x:Name="HueArea" Height="12" Margin="0,14,0,0" Cursor="Hand" Background="Transparent"
-              MouseLeftButtonDown="OnHueDown" MouseMove="OnHueMove" MouseLeftButtonUp="OnHueUp"
+        <!-- Brightness: dark on the left, the wheel's color on the right -->
+        <Grid x:Name="ValueArea" Height="12" Margin="0,16,0,0" Cursor="Hand" Background="Transparent"
+              MouseLeftButtonDown="OnValueDown" MouseMove="OnValueMove" MouseLeftButtonUp="OnValueUp"
               SizeChanged="OnAreaSizeChanged">
-            <Border CornerRadius="6">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                        <GradientStop Color="#FF0000" Offset="0"/>
-                        <GradientStop Color="#FFFF00" Offset="0.1667"/>
-                        <GradientStop Color="#00FF00" Offset="0.3333"/>
-                        <GradientStop Color="#00FFFF" Offset="0.5"/>
-                        <GradientStop Color="#0000FF" Offset="0.6667"/>
-                        <GradientStop Color="#FF00FF" Offset="0.8333"/>
-                        <GradientStop Color="#FF0000" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
+            <Border x:Name="ValueBar" CornerRadius="6" BorderBrush="#33FFFFFF" BorderThickness="1"/>
             <Canvas IsHitTestVisible="False" ClipToBounds="False">
-                <Ellipse x:Name="HueThumb" Width="20" Height="20" Canvas.Top="-4" Stroke="White" StrokeThickness="3">
+                <Ellipse x:Name="ValueThumb" Width="20" Height="20" Canvas.Top="-4" Stroke="White" StrokeThickness="3">
                     <Ellipse.Effect>
                         <DropShadowEffect BlurRadius="6" ShadowDepth="0" Opacity="0.7"/>
                     </Ellipse.Effect>

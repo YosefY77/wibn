@@ -71,6 +71,12 @@ namespace WinPlus
             _ = Task.Run(StartKey.EnsureHelper);
             // The apps and their icons are read in the background now, so the first open is instant.
             _ = Task.Delay(TimeSpan.FromSeconds(4)).ContinueWith(_ => RefreshApps(preloadIcons: true));
+            // The menu itself made ahead too, when Wibn has nothing else to do: made on the first press of the key,
+            // that press waited for it (a quarter of a second in the log) and the menu came late and jerky.
+            _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ => Application.Current?.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (Running) _window ??= new StartMenuWindow();
+            })));
         }
 
         public static void Stop()
@@ -94,8 +100,10 @@ namespace WinPlus
         public static void Toggle()
         {
             if (!Running) return;
+            bool made = _window == null;
             var w = _window ??= new StartMenuWindow();
-            if (w.IsOpen) w.HideIt();
+            TaskbarDiag.Log($"Start key: Wibn's menu {(made ? "made now" : w.IsOpen ? "open" : "closed")}{(w.JustClosed ? ", just closed" : "")}");
+            if (w.IsOpen) w.HideIt("the Start key");
             else if (!w.JustClosed) w.Open();   // the click that closed it was on the Start button itself
         }
 

@@ -327,14 +327,38 @@ namespace WinPlus
 
         private static string MakePin(string aumid, string exe) => aumid + "|" + exe;
 
-        /// <summary>A program, or a shortcut to one (the desktop panel's "pin to the taskbar"): pinned unless it already is.</summary>
+        /// <summary>
+        /// The pin for a program, a shortcut to one, or an app's ID (a Store app, as the Start menu lists it:
+        /// shell:AppsFolder\ID). Null if it isn't one.
+        /// </summary>
+        private static string? PinOf(string path)
+        {
+            string aumid = "", exe = "";
+            if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) (exe, aumid) = ShortcutInfo.Read(path);
+            else if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exe = path;
+            else aumid = path.StartsWith(@"shell:AppsFolder\", StringComparison.OrdinalIgnoreCase) ? path[@"shell:AppsFolder\".Length..] : path;
+            if (exe.Length == 0 && aumid.Length == 0) return null;
+            if (exe.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return null;   // a shortcut to a shortcut: not a program
+            return MakePin(aumid, exe);
+        }
+
+        /// <summary>Whether that program / shortcut / app is pinned to Wibn's taskbar.</summary>
+        public static bool IsPinnedFile(string path) => PinOf(path) is string pin && TaskbarSettings.Pins.Any(p => SamePin(p, pin));
+
+        /// <summary>Takes that program / shortcut / app off Wibn's taskbar.</summary>
+        public static void UnpinFile(string path)
+        {
+            if (PinOf(path) is not string pin) return;
+            var pins = TaskbarSettings.Pins;
+            if (pins.RemoveAll(p => SamePin(p, pin)) == 0) return;
+            TaskbarSettings.Pins = pins;
+            Rebuild();
+        }
+
+        /// <summary>A program, a shortcut to one, or an app's ID (the desktop panel's and the Start menu's "pin to the taskbar"): pinned unless it already is.</summary>
         public static void PinFile(string path)
         {
-            string aumid = "", exe = path;
-            if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) (exe, aumid) = ShortcutInfo.Read(path);
-            if (exe.Length == 0 && aumid.Length == 0) return;
-            if (exe.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return;   // a shortcut to a shortcut: not a program
-            string pin = MakePin(aumid, exe);
+            if (PinOf(path) is not string pin) return;
             var pins = TaskbarSettings.Pins;
             if (pins.Any(p => SamePin(p, pin))) return;
             pins.Add(pin);

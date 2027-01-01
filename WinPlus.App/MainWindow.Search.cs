@@ -32,7 +32,7 @@ namespace WinPlus
         // Pages built for the search: the ones with options. Not the ones that scan, measure or watch as they open.
         private static readonly string[] SearchPages =
         {
-            "hotkeys", "desktop", "startmenu", "wibnbar", "deskwidgets", "lock", "downloads", "convert", "resize", "compress", "audiovideo", "videoedit", "video", "capture",
+            "hotkeys", "desktop", "startmenu", "wibnbar", "deskwidgets", "theme", "lock", "downloads", "convert", "resize", "compress", "audiovideo", "videoedit", "video", "capture",
             "game", "anim", "wallpapers", "discord",
         };
 
