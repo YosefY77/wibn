@@ -293,6 +293,20 @@ namespace WinPlus
 
         public static Task DownloadAsync(Uri uri) => DownloadAsync(uri, null, null, null);
 
+        /// <summary>A download as the island shows it: from where, how far (0..1, below 0: not known), and at its end whether it worked and its files.</summary>
+        public sealed class Activity
+        {
+            public string Site = "";
+            public double Fraction = -1;
+            public bool Running = true, Ok;
+            public List<string> Files = new();
+        }
+
+        /// <summary>A download started, moved on, or ended (on the UI thread).</summary>
+        public static event Action<Activity>? ActivityChanged;
+
+        private static void Tell(Activity a) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() => ActivityChanged?.Invoke(a)));
+
         /// <summary>
         /// Downloads the link. <paramref name="audioOnly"/> overrides the page's setting,
         /// <paramref name="cut"/> keeps only that part (needs FFmpeg) and <paramref name="status"/>
@@ -302,6 +316,17 @@ namespace WinPlus
                                                      Choice? choice = null, Action<DownloadState>? progress = null)
         {
             string site = SiteName(uri) ?? uri.Host;
+            var activity = new Activity { Site = site };
+            Tell(activity);
+            var report = progress;
+            progress = s =>
+            {
+                report?.Invoke(s);
+                double f = s.Phase != null ? 1
+                         : s.Items > 1 ? Math.Clamp((s.Item - 1 + (s.Total > 0 ? (double)s.Done / s.Total : 0)) / s.Items, 0, 1)
+                         : s.Total > 0 ? Math.Clamp((double)s.Done / s.Total, 0, 1) : -1;
+                if (f >= 0 && f >= activity.Fraction) { activity.Fraction = f; Tell(activity); }   // (never back)
+            };
             Interlocked.Increment(ref _active);
             App.SetTrayText(Lang.T("Wibn: يتحمّل من ") + site + "…");
             status?.Invoke(Lang.T("يجهّز التحميل…"));
@@ -367,6 +392,8 @@ namespace WinPlus
                     saved.Add(dest);
                 }
                 ShowInFolder(saved);
+                activity.Ok = true;
+                activity.Files = saved;
                 return true;
             }
             catch (UserMessage ex)
@@ -384,6 +411,8 @@ namespace WinPlus
             {
                 try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
                 if (Interlocked.Decrement(ref _active) == 0) App.SetTrayText(null);
+                activity.Running = false;
+                Tell(activity);
             }
             return false;
         }

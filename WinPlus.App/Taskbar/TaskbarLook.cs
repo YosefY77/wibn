@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 
 namespace WinPlus
@@ -15,7 +15,7 @@ namespace WinPlus
         public double ExtraThickness;// an extra (empty) taskbar
         public double Corner;
         public Brush Background = Brushes.Black, Border = Brushes.Transparent, Hover = Brushes.Transparent,
-                     Active = Brushes.Transparent, Text = Brushes.White, Muted = Brushes.Gray, Accent = Brushes.DodgerBlue,
+                     Active = Brushes.Transparent, Text = Brushes.White, Muted = Brushes.Gray, Accent = AccentColor.Brush,
                      Attention = Brushes.Orange;
 
         /// <summary>The look for the current setting.</summary>
@@ -34,14 +34,33 @@ namespace WinPlus
                     Mac = false, Thickness = 42, BarHeight = 42, Gap = 0, Icon = 24, Slot = 40, ExtraThickness = 36, Corner = 0,
                     Background = Brush(0xF2, 0x1F, 0x1F, 0x21), Border = Brush(0x26, 0xFF, 0xFF, 0xFF),
                 };
+            // The size chosen on the page: the bar and its icons together.
+            var (bar, icon, slot, extra) = TaskbarSettings.Size switch
+            {
+                0 => (36.0, 20.0, 34.0, 32.0),   // small
+                2 => (50.0, 30.0, 48.0, 42.0),   // large
+                _ => (42.0, 24.0, 40.0, 36.0),   // medium
+            };
+            look.BarHeight = bar;
+            look.Icon = icon;
+            look.Slot = slot;
+            look.ExtraThickness = extra;
+            look.Thickness = bar + look.Gap;
+            if (mac) look.Corner = bar * 0.29;
             look.Hover = Brush(0x1A, 0xFF, 0xFF, 0xFF);
             look.Active = Brush(0x2B, 0xFF, 0xFF, 0xFF);
             look.Text = Brush(0xFF, 0xF5, 0xF5, 0xF7);
             look.Muted = Brush(0x99, 0xEB, 0xEB, 0xF5);
-            look.Accent = Brush(0xFF, 0x0A, 0x84, 0xFF);
+            look.Accent = AccentColor.Brush;   // the app's color
             look.Attention = Brush(0xFF, 0xFF, 0xB3, 0x40);
             return look;
         }
+
+        /// <summary>
+        /// The space between the screen's edges and the widest a Mac-style dock can be dragged; the desktop
+        /// widgets keep the same space from the screen's edges and the taskbar, so all line up.
+        /// </summary>
+        public const double EdgeMargin = 8;
 
         /// <summary>How much the icons may grow (1 = not at all).</summary>
         public static double MaxGrow => TaskbarSettings.MagnifyOn ? 1 + TaskbarSettings.Magnify / 100.0 : 1;

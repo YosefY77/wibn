@@ -20,13 +20,14 @@ namespace WinPlus
         public static readonly Feature[] All =
         {
             new("desktop", Lang.T("سطح المكتب"), Lang.T("لون مربع التحديد ومؤشر الماوس"), new[] { "desktop" }),
-            new("cleanup", Lang.T("التنظيف"), Lang.T("أكبر الملفات، الملفات المؤقتة، المكررة، سلة المهملات"), new[] { "big", "temp", "dup", "bin" }),
-            new("find", Lang.T("ابحث عن ملف"), Lang.T("اكتب اسم أي ملف أو مجلد ويدور عليه في كل الأقراص"), new[] { "find" }),
+            new("cleanup", Lang.T("التنظيف"), Lang.T("التنظيف (الملفات المؤقتة والكاش وسلة المهملات) والمساحة (أكبر الملفات والمكررة)"), new[] { "big", "temp", "dup", "bin" }),
+            new("find", Lang.T("ابحث عن ملف"), Lang.T("نافذة بحث سريعة عن أي ملف أو مجلد، من الصفحة الرئيسية أو باختصار تحطه في اختصارات الكيبورد"), new[] { "find" }),
             new("hotkeys", Lang.T("اختصارات الكيبورد"), Lang.T("اختصاراتك الخاصة في أي مكان"), new[] { "hotkeys" }),
             new("specs", Lang.T("مواصفات الجهاز"), Lang.T("كل مواصفات جهازك: المعالج، الرام وكل قطعة فيها، كرت الشاشة، الأقراص، الشاشات، اللوحة الأم وويندوز"), new[] { "specs" }),
             new("ram", Lang.T("استهلاك الرام"), Lang.T("أكثر البرامج استهلاكًا للرام"), new[] { "ram" }),
             new("lock", Lang.T("قفل الملفات"), Lang.T("قفل الملفات والمجلدات بكلمة سر"), new[] { "lock" }),
             new("startup", Lang.T("برامج بدء التشغيل"), Lang.T("طفّي البرامج اللي تشتغل مع الجهاز"), new[] { "startup" }),
+            new("deskwidgets", Lang.T("ويدجتس سطح المكتب"), Lang.T("ويدجتس على سطح المكتب: استهلاك الجهاز، أذكار، صور، كتابة وغيرها"), new[] { "deskwidgets" }),
             new("wibnbar", Lang.T("تاسك بار Wibn"), Lang.T("تاسك بار خاص بـWibn بدل تاسك بار ويندوز، بشكل ويندوز أو الماك"), new[] { "wibnbar" }),
             new("startmenu", Lang.T("قائمة ابدأ"), Lang.T("قائمة ابدأ خاصة بـWibn بدل قائمة ويندوز: بحث، المثبتة، وكل البرامج"), new[] { "startmenu" }),
             new("uninstall", Lang.T("حذف البرامج"), Lang.T("احذف البرامج المثبتة وبرامج ويندوز المدمجة، حتى إيدج"), new[] { "uninstall" }),
@@ -34,12 +35,10 @@ namespace WinPlus
             new("convert", Lang.T("تحويل الصيغ"), Lang.T("اسحب ملف واضغط Space. المقاطع والصوت تحتاج FFmpeg (تقريبًا 140 ميقا)"), new[] { "convert" }, "ffmpeg"),
             new("resize", Lang.T("تغيير الأبعاد"), Lang.T("اسحب صورة أو مقطع واضغط R"), new[] { "resize" }),
             new("compress", Lang.T("ضغط الملفات"), Lang.T("اسحب ملف واضغط C، بدون ما يكبر الملف أبد"), new[] { "compress" }),
-            new("archive", Lang.T("ملف مضغوط"), Lang.T("اسحب ملفات أو مجلد واضغط Z ويصير ZIP أو 7Z أو RAR"), new[] { "archive" }, "7zip"),
             new("audiovideo", Lang.T("صورة على صوت"), Lang.T("حط صورة على ملف MP3 ويصير مقطع MP4. يحتاج FFmpeg"), new[] { "audiovideo" }, "ffmpeg"),
             new("videoedit", Lang.T("معدّل المقاطع"), Lang.T("قص المقطع، شيل صوته أو ضيف صوت فوقه، وحط صور وكتابة بالخط واللون اللي تبيه، واحجب أجزاء منه. يحتاج FFmpeg"), new[] { "videoedit" }, "ffmpeg"),
             new("video", Lang.T("تحميل المقاطع"), Lang.T("Ctrl+H والصق رابط من يوتيوب، انستا، تويتر، ريديت، تيك توك، سبوتيفاي. يحتاج yt-dlp (تقريبًا 18 ميقا)"), new[] { "video" }, "ytdlp"),
             new("capture", Lang.T("تصوير الشاشة"), Lang.T("صورة لمكان تحدده أو للشاشة كاملة، تسجيل فيديو، وحفظ آخر دقيقة. كل نوع باختصار تختاره. الفيديو يحتاج FFmpeg"), new[] { "capture" }, DefaultOn: false),
-            new("volume", Lang.T("أصوات البرامج"), Lang.T("علّي أو خفّض صوت كل برنامج مفتوح لحاله، أو اكتمه"), new[] { "volume" }),
             new("game", Lang.T("وضع الألعاب"), Lang.T("Game Booster: يوقف خدمات الخلفية مثل Windows Update و SysMain أثناء اللعب ويرجّعها بعدها"), new[] { "game" }),
             new("wallpapers", Lang.T("الخلفيات"), Lang.T("خلفياتك من صور ومقاطع متحركة، وتبدّل بينها باختصار يفتحها بنص الشاشة مع حركة ناعمة"), new[] { "wallpapers" }),
             new("discord", "Discord", Lang.T("إضافات لبرنامج ديسكورد تضيفها بضغطة زر، أولها إيموجي الآيفون"), new[] { "discord" }),
@@ -72,7 +71,6 @@ namespace WinPlus
         {
             "ffmpeg" => Converter.FindFfmpeg() != null,
             "ytdlp" => VideoDownloader.IsInstalled,
-            "7zip" => Archiver.Has7z,
             _ => true,
         };
 
@@ -80,7 +78,6 @@ namespace WinPlus
         {
             "ffmpeg" => Converter.DownloadFfmpegAsync(progress, default),
             "ytdlp" => VideoDownloader.InstallAsync(progress, default),
-            "7zip" => Archiver.Download7zAsync(progress, default),
             _ => System.Threading.Tasks.Task.CompletedTask,
         };
 

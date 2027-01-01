@@ -84,6 +84,12 @@ namespace WinPlus
             if (_window != null) { _window.CloseForReal(); _window = null; }
         }
 
+        /// <summary>The widgets' look changed (matte black, blur): the menu is made again with it the next time it opens.</summary>
+        public static void LookChanged()
+        {
+            if (_window != null) { _window.CloseForReal(); _window = null; }
+        }
+
         /// <summary>Opens it, or closes it if it's open (the Windows key, the Start button).</summary>
         public static void Toggle()
         {
@@ -105,13 +111,15 @@ namespace WinPlus
                 {
                     var list = ReadApps();
                     if (list.Count == 0) return;
+                    // Once each time Wibn starts: what's pinned to Windows' own Start menu (slow: every app's menu).
+                    List<string>? windowsPins = null;
+                    if (!_followedWindows) { _followedWindows = true; windowsPins = ReadWindowsPins(); }
                     Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         bool same = list.Count == _apps.Count && list.Zip(_apps).All(p => p.First == p.Second);
-                        if (same) return;
-                        _apps = list;
-                        MakeDefaultPins();
-                        AppsChanged?.Invoke();
+                        if (!same) { _apps = list; MakeDefaultPins(); }
+                        bool pinsChanged = windowsPins != null && FollowWindowsPins(windowsPins);
+                        if (!same || pinsChanged) AppsChanged?.Invoke();
                     }));
                     if (preloadIcons) foreach (var a in list) Icon(a.Path, null);
                 }
@@ -337,6 +345,79 @@ namespace WinPlus
             pins.RemoveAt(from);
             pins.Insert(Math.Clamp(to, 0, pins.Count), path);
             Pins = pins;
+        }
+
+        // ---- Windows' own Start pins ---------------------------------------------------------------------
+        //
+        // Windows keeps its Start pins in start2.bin, which is encrypted (it reads as random bytes), so it can't be
+        // read. But every app pinned to Windows' Start has "Unpin from Start" in its menu: that's how they're found.
+        // The action's name is in the user's language; it's taken from Windows itself (shell32's text 51394), so it
+        // matches in any language. Each time Wibn starts, what was pinned there since last time comes into Wibn's
+        // pins, and what was unpinned there since goes (as the taskbar does with Windows' taskbar pins).
+
+        private static bool _followedWindows;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr LoadLibraryEx(string name, IntPtr file, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int LoadString(IntPtr module, uint id, StringBuilder text, int size);
+
+        private static string CleanVerb(string s) => s.Replace("&", "").Trim();
+
+        /// <summary>The apps pinned to Windows' Start (as Wibn's app paths); null if it couldn't tell.</summary>
+        private static List<string>? ReadWindowsPins()
+        {
+            try
+            {
+                var shell32 = GetModuleHandle("shell32.dll");
+                if (shell32 == IntPtr.Zero) shell32 = LoadLibraryEx("shell32.dll", IntPtr.Zero, 0x20 /* LOAD_LIBRARY_AS_IMAGE_RESOURCE */);
+                var sb = new StringBuilder(256);
+                string unpin = shell32 != IntPtr.Zero && LoadString(shell32, 51394, sb, sb.Capacity) > 0 ? CleanVerb(sb.ToString()) : "";
+                if (unpin.Length == 0) { CrashLog.Note("Windows' Start pins: couldn't get the name of \"Unpin from Start\""); return null; }
+
+                var type = Type.GetTypeFromProgID("Shell.Application");
+                if (type == null) return null;
+                dynamic? shell = Activator.CreateInstance(type);
+                if (shell == null) return null;
+                var pins = new List<string>();
+                try
+                {
+                    dynamic folder = shell.NameSpace("shell:AppsFolder");
+                    foreach (dynamic item in folder.Items())
+                    {
+                        string id = item.Path as string ?? "";
+                        if (id.Length == 0) continue;
+                        try
+                        {
+                            foreach (dynamic verb in item.Verbs())
+                                if (CleanVerb(verb.Name as string ?? "").Equals(unpin, StringComparison.OrdinalIgnoreCase)) { pins.Add(@"shell:AppsFolder\" + id); break; }
+                        }
+                        catch { }
+                    }
+                }
+                finally { Marshal.FinalReleaseComObject(shell); }
+                CrashLog.Note($"Windows' Start pins: \"{unpin}\" found on {pins.Count} app(s)");
+                return pins;
+            }
+            catch (Exception ex) { CrashLog.Write("Windows' Start pins", ex); return null; }
+        }
+
+        /// <summary>What changed on Windows' Start since last time, into Wibn's pins. True if Wibn's pins changed.</summary>
+        private static bool FollowWindowsPins(List<string> now)
+        {
+            if (now.Count == 0) return false;   // none found: change nothing (it may just not have been able to tell)
+            List<string> seen;
+            using (var k = Registry.CurrentUser.OpenSubKey(Key))
+                seen = (k?.GetValue("WindowsPinsSeen") as string[] ?? Array.Empty<string>()).ToList();
+            var pins = Pins;
+            bool changed = false;
+            foreach (var p in now)
+                if (!seen.Contains(p, StringComparer.OrdinalIgnoreCase) && !pins.Contains(p, StringComparer.OrdinalIgnoreCase)) { pins.Add(p); changed = true; }
+            foreach (var gone in seen)
+                if (!now.Contains(gone, StringComparer.OrdinalIgnoreCase) && pins.RemoveAll(p => string.Equals(p, gone, StringComparison.OrdinalIgnoreCase)) > 0) changed = true;
+            if (changed) Pins = pins;
+            using (var k = Registry.CurrentUser.CreateSubKey(Key))
+                k.SetValue("WindowsPinsSeen", now.ToArray(), RegistryValueKind.MultiString);
+            return changed;
         }
 
         /// <summary>The first time: the usual apps that are on this PC (the user changes them after).</summary>

@@ -14,14 +14,14 @@ namespace WinPlus
 {
     /// <summary>
     /// The three round menus you get while dragging a file:
-    ///   Space = convert format, R = resize, C = compress, Z = pack into an archive (Archiver).
+    ///   Space = convert format, R = resize, C = compress.
     /// Resize and compress replace the file itself (the original is kept aside, like
     /// a conversion, so it can be brought back). Compress never makes a file bigger:
     /// if the result isn't smaller, the original stays.
     /// </summary>
     internal static class MediaTools
     {
-        public enum Mode { Convert, Resize, Compress, Archive }
+        public enum Mode { Convert, Resize, Compress }
 
         private static readonly string[] WicImage = { ".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".tif", ".tiff" };
 
@@ -31,7 +31,6 @@ namespace WinPlus
         {
             var kind = Converter.KindOf(file);
             string ext = Path.GetExtension(file).ToLowerInvariant();
-            if (mode == Mode.Archive) return Archiver.Options();
             if (mode == Mode.Resize)
             {
                 if (kind == Converter.Kind.Image && ext is not (".ico" or ".heic" or ".heif"))

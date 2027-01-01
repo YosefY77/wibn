@@ -48,7 +48,7 @@ namespace WinPlus
 
             // ---- Services ----
             Children.Add(Section(Lang.T("الخدمات اللي توقف أثناء اللعب")));
-            var services = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var services = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
             foreach (var s in GameBoost.Services)
             {
                 var box = new CheckBox { Style = Res<Style>("Switch"), IsChecked = GameBoost.ServiceOn(s) };
@@ -68,7 +68,7 @@ namespace WinPlus
 
             // ---- Background apps ----
             Children.Add(Section(Lang.T("برامج الخلفية اللي تتسكّر")));
-            var apps = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var apps = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
             foreach (var a in GameBoost.Apps)
             {
                 var box = new CheckBox { Style = Res<Style>("Switch"), IsChecked = GameBoost.AppOn(a) };
@@ -92,7 +92,7 @@ namespace WinPlus
             // ---- Lighten Windows (stays on, not only while playing) ----
             Children.Add(Section(Lang.T("خفّف ويندوز")));
             Children.Add(Note(Lang.T("إعدادات تخلي ويندوز أخف دايم، مو بس وقت اللعب. كلها من إعداداتك أنت بس: ما يلمس ملفات النظام ولا يحذف شي ولا يحتاج صلاحية المسؤول، وكل خيار تطفيه يرجّع اللي كان بالضبط.")));
-            var lighten = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var lighten = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
             var boxes = new System.Collections.Generic.List<(CheckBox Box, WindowsLighten.Tweak Tweak)>();
             foreach (var t in WindowsLighten.All)
             {

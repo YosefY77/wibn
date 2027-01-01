@@ -30,6 +30,8 @@ namespace WinPlus
 
         public string Title { get; }
         public string Description { get; }
+        /// <summary>The recycle bin (it has no folders: Windows measures and empties it).</summary>
+        public bool RecycleBin { get; init; }
         public List<string> Dirs { get; }
         public TimeSpan? OlderThan { get; }
 
@@ -52,9 +54,30 @@ namespace WinPlus
         private void Changed(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
-    /// <summary>Cleans temp files and app caches that are safe to delete.</summary>
+    /// <summary>Cleans temp files and app caches that are safe to delete, and the recycle bin: the one cleaning page.</summary>
     public partial class TempCleanView : UserControl
     {
+        private const string LastKey = @"Software\WinPlus";
+
+        /// <summary>When it last cleaned something (for the home page); null: never.</summary>
+        public static DateTime? LastCleaned
+        {
+            get
+            {
+                try
+                {
+                    using var k = Registry.CurrentUser.OpenSubKey(LastKey);
+                    return k?.GetValue("LastClean") is string t && long.TryParse(t, out long ticks) ? new DateTime(ticks, DateTimeKind.Local) : null;
+                }
+                catch { return null; }
+            }
+            private set
+            {
+                try { using var k = Registry.CurrentUser.CreateSubKey(LastKey); k.SetValue("LastClean", (value ?? DateTime.Now).Ticks.ToString(), RegistryValueKind.String); }
+                catch { }
+            }
+        }
+
         private readonly ObservableCollection<TempCategory> _categories = new();
         private CancellationTokenSource? _cts;
 
@@ -63,6 +86,9 @@ namespace WinPlus
             InitializeComponent();
             CategoryList.ItemsSource = _categories;
             foreach (var c in BuildCategories().Where(c => c.Dirs.Count > 0)) _categories.Add(c);
+            // Off at first: what's in it may still be wanted.
+            _categories.Add(new TempCategory(Lang.T("سلة المهملات"),
+                Lang.T("الملفات اللي حذفتها. تنحذف نهائيًا وما ترجع."), Array.Empty<string>(), false) { RecycleBin = true });
             Loaded += (_, _) => _ = CalculateAsync();
             Unloaded += (_, _) => _cts?.Cancel();
         }
@@ -194,9 +220,7 @@ namespace WinPlus
                 foreach (var c in _categories) c.Size = -1;
                 foreach (var c in _categories)
                 {
-                    long size = await Task.Run(
-                        () => c.Dirs.Sum(d => ShellOps.FolderSize(d, c.OlderThan, token)), token);
-                    c.Size = size;
+                    c.Size = await SizeOf(c, token);
                 }
                 UpdateTotal();
             }
@@ -206,6 +230,10 @@ namespace WinPlus
                 SetBusy(false, null);
             }
         }
+
+        private static Task<long> SizeOf(TempCategory c, CancellationToken token) => c.RecycleBin
+            ? Task.FromResult(ShellOps.QueryRecycleBin(out _, out long bytes) ? bytes : 0)
+            : Task.Run(() => c.Dirs.Sum(d => ShellOps.FolderSize(d, c.OlderThan, token)), token);
 
         private void OnRefresh(object sender, RoutedEventArgs e) => _ = CalculateAsync();
 
@@ -230,7 +258,7 @@ namespace WinPlus
             if (selected.Count == 0) return;
 
             var answer = MessageBox.Show(Window.GetWindow(this)!,
-                Lang.T("تبي تحذف الملفات المؤقتة المحددة؟ هالملفات تنحذف نهائيًا (ما تروح لسلة المهملات)."),
+                Lang.T("تبي تحذف المحدد؟ هالملفات تنحذف نهائيًا (ما تروح لسلة المهملات)."),
                 Lang.T("تنظيف"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
                 Lang.MsgOptions);
             if (answer != MessageBoxResult.Yes) return;
@@ -244,11 +272,17 @@ namespace WinPlus
             {
                 foreach (var c in selected)
                 {
-                    freed += await Task.Run(
-                        () => c.Dirs.Sum(d => ShellOps.CleanFolder(d, c.OlderThan, token)), token);
-                    c.Size = await Task.Run(
-                        () => c.Dirs.Sum(d => ShellOps.FolderSize(d, c.OlderThan, token)), token);
+                    if (c.RecycleBin)
+                    {
+                        freed += Math.Max(0, c.Size);
+                        ShellOps.EmptyRecycleBin(new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)!).Handle);
+                    }
+                    else
+                        freed += await Task.Run(
+                            () => c.Dirs.Sum(d => ShellOps.CleanFolder(d, c.OlderThan, token)), token);
+                    c.Size = await SizeOf(c, token);
                 }
+                LastCleaned = DateTime.Now;
             }
             catch (OperationCanceledException) { }
             finally

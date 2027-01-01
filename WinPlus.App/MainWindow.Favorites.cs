@@ -28,16 +28,16 @@ namespace WinPlus
 
         private Dictionary<FrameworkElement, string> PageKeys => _pageKeys ??= new()
         {
-            [PageDesktop] = "desktop", [PageBig] = "big", [PageFind] = "find", [PageTemp] = "temp", [PageDup] = "dup",
-            [PageBin] = "bin", [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup", [PageUninstall] = "uninstall", [PageStartMenu] = "startmenu", [PageTaskbar] = "wibnbar",
+            [PageDesktop] = "desktop", [PageBig] = "big", [PageTemp] = "temp", [PageDup] = "dup",
+            [PageHotkeys] = "hotkeys", [PageRam] = "ram", [PageLock] = "lock", [PageStartup] = "startup", [PageUninstall] = "uninstall", [PageStartMenu] = "startmenu", [PageTaskbar] = "wibnbar", [PageWidgets] = "deskwidgets", [PageIsland] = "island",
             [PageDownloads] = "downloads", [PageConvert] = "convert", [PageResize] = "resize", [PageCompress] = "compress",
-            [PageArchive] = "archive", [PageAudioVideo] = "audiovideo", [PageVideoEdit] = "videoedit", [PageVideo] = "video", [PageCapture] = "capture",
-            [PageVolume] = "volume", [PageSpecs] = "specs", [PageGame] = "game",
+            [PageAudioVideo] = "audiovideo", [PageVideoEdit] = "videoedit", [PageVideo] = "video", [PageCapture] = "capture",
+            [PageSpecs] = "specs", [PageGame] = "game",
             [PageAnim] = "anim", [PageWallpapers] = "wallpapers", [PageDiscord] = "discord", [PageGeneral] = "general",
         };
 
         /// <summary>Pages taken out of Wibn: favorites kept from them (pages or options) aren't shown.</summary>
-        private static readonly HashSet<string> RemovedPages = new() { "taskbar", "widgets", "glass" };
+        private static readonly HashSet<string> RemovedPages = new() { "taskbar", "widgets", "glass", "find", "volume", "archive" };
 
         private static string RowPage(string id) => id.Split('|')[0];
         private static string RowTitle(string id) { int i = id.IndexOf('|'); return i < 0 ? id : id[(i + 1)..]; }
@@ -121,7 +121,7 @@ namespace WinPlus
             // A favorite is a shortcut: the page or option stays in its own place too.
             var favs = new List<RadioButton>();
             foreach (var k in SidePrefs.Favorites)
-                if (!RemovedPages.Contains(RowPage(k)) && (IsRowId(k) || NavOf(k) != null)) favs.Add(FavItem(k));
+                if (!RemovedPages.Contains(RowPage(k)) && (IsRowId(k) || NavOf(NavKey(k)) != null)) favs.Add(FavItem(k));
 
             SideList.Children.Clear();
             if (favs.Count > 0 && _favHeader != null)
@@ -266,8 +266,17 @@ namespace WinPlus
         private RadioButton? NavOf(string key) =>
             _navOrder.OfType<RadioButton>().FirstOrDefault(r => r.CommandParameter is string k && k == key);
 
-        private string PageName(string key) => NavOf(key)?.Content?.ToString() ?? key;
-        private string PageGlyph(string key) => NavOf(key)?.Tag as string ?? "";
+        /// <summary>A page's name: its side-menu item's, or (a part of a group) its tab's.</summary>
+        private string PageName(string key)
+        {
+            if (NavOf(key)?.Content?.ToString() is { } name) return name;
+            foreach (var (_, parts) in PageGroups)
+                foreach (var (k, n) in parts)
+                    if (k == key) return Lang.T(n);
+            return NavOf(NavKey(key))?.Content?.ToString() ?? key;
+        }
+
+        private string PageGlyph(string key) => NavOf(key)?.Tag as string ?? NavOf(NavKey(key))?.Tag as string ?? "";
 
         /// <param name="id">The page or option right-clicked; null shows just the hidden ones.</param>
         private void ShowFavMenu(string? id)
@@ -286,7 +295,7 @@ namespace WinPlus
             foreach (var h in SidePrefs.Hidden)
             {
                 string page = RowPage(h);
-                if (!Features.IsNavOn(page) || NavOf(page) == null) continue;
+                if (!Features.IsNavOn(page) || RemovedPages.Contains(page) || NavOf(NavKey(page)) == null) continue;
                 string text = IsRowId(h) ? RowTitle(h) + "  ·  " + PageName(page) : PageName(page);
                 var key = h;
                 hidden.Add(new GlassMenu.Entry(text, PageGlyph(page), () => { SidePrefs.SetHidden(key, false); ApplyHidden(); }));

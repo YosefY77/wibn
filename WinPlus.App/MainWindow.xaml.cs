@@ -16,9 +16,72 @@ namespace WinPlus
 
         public event EventHandler? Hidden;
 
+        /// <summary>
+        /// The title bar black like the window (Windows 11: its color, its text, its edge; Windows 10 takes the dark
+        /// mode only), so the whole window is one black piece.
+        /// </summary>
+        private void BlackTitleBar()
+        {
+            try
+            {
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                int dark = 1, caption = 0x00000000 /* black */, text = 0x00F7F5F5, edge = 0x001F1C1C;
+                DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref dark, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, ref caption, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 36 /* DWMWA_TEXT_COLOR */, ref text, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, ref edge, sizeof(int));
+                int round = 2;   // DWMWCP_ROUND: Windows 11's rounded corners, kept with our own title bar
+                DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, sizeof(int));
+            }
+            catch { }
+        }
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        // ---- The window's own title bar --------------------------------------------------------------------
+
+        private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+        private void OnMaximizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        private void OnCloseClick(object sender, RoutedEventArgs e) => Close();   // (the usual close: to the tray or quit, as set)
+
+        /// <summary>
+        /// Maximized, a window without Windows' frame reaches past the screen's edges by its frame's width: the
+        /// content keeps that much away from them. And the maximize button shows "restore".
+        /// </summary>
+        private void OnWindowState()
+        {
+            bool max = WindowState == WindowState.Maximized;
+            Shell.Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + SystemParameters.FixedFrameVerticalBorderWidth,
+                                               SystemParameters.WindowResizeBorderThickness.Top + SystemParameters.FixedFrameHorizontalBorderHeight,
+                                               SystemParameters.WindowResizeBorderThickness.Right + SystemParameters.FixedFrameVerticalBorderWidth,
+                                               SystemParameters.WindowResizeBorderThickness.Bottom + SystemParameters.FixedFrameHorizontalBorderHeight)
+                               : new Thickness(0);
+            MaxButton.Content = max ? "\uE923" : "\uE922";
+        }
+
+        /// <summary>A page shown: from a little lower and clear to its place, in 0.2 s (not with Windows' animations off).</summary>
+        private static void Arrive(FrameworkElement page)
+        {
+            if (!SystemParameters.ClientAreaAnimation) return;
+            var shift = new TranslateTransform(0, 10);
+            page.RenderTransform = shift;
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            var time = TimeSpan.FromMilliseconds(220);
+            shift.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(10, 0, time) { EasingFunction = ease });
+            page.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, time) { EasingFunction = ease });
+        }
+
         public MainWindow()
         {
             InitializeComponent();
+            SourceInitialized += (_, _) => BlackTitleBar();
+            StateChanged += (_, _) => OnWindowState();
+            // Each page comes in with a short fade and rise when it's shown.
+            foreach (UIElement page in PagesGrid.Children)
+                if (page is FrameworkElement f) f.IsVisibleChanged += (_, e) => { if (e.NewValue is true) Arrive(f); };
+            // Pages keep one calm column in the middle, however wide the window gets.
+            foreach (UIElement page in PagesGrid.Children)
+                if (page is ScrollViewer { Content: FrameworkElement body } && double.IsInfinity(body.MaxWidth)) body.MaxWidth = 1040;
             Help.AddButtons(this, AllPages);   // a "!" next to every page's title
 
             StartupBox.IsChecked = SettingsStore.StartWithWindows;
@@ -26,6 +89,7 @@ namespace WinPlus
             CloseButtonBox.SelectedIndex = SettingsStore.CloseButton;
             UpdateDateKey();
             LanguageBox.SelectedIndex = Lang.English ? 1 : 0;
+            AccentHost.Content = AccentColor.Picker();   // the app's color: a swatch that opens the color wheel
             _languageReady = true;
 
             VersionText.Text = "Wibn " + UpdateChecker.CurrentText;
@@ -37,6 +101,8 @@ namespace WinPlus
             _loading = false;
             ShowPage("home");
         }
+
+        private bool _opening;   // OpenPage is selecting the side-menu item: it shows the exact page itself
 
         /// <summary>Shows a page, selecting its side-menu item (found by its key).</summary>
         public void OpenPage(string key)
@@ -50,7 +116,7 @@ namespace WinPlus
                 }
                 return null;
             }
-            if (FindNav(this, key) is { } item) item.IsChecked = true;
+            if (FindNav(this, NavKey(key)) is { } item) { _opening = true; item.IsChecked = true; _opening = false; }
             ShowPage(key);
         }
 
@@ -61,7 +127,7 @@ namespace WinPlus
         private string FeatureGlyph(Features.Feature f)
         {
             foreach (var r in System.Linq.Enumerable.OfType<System.Windows.Controls.RadioButton>(SideList.Children))
-                if (r.CommandParameter is string k && System.Array.IndexOf(f.NavKeys, k) >= 0 && r.Tag is string g) return g;
+                if (r.CommandParameter is string k && System.Array.Exists(f.NavKeys, n => NavKey(n) == k) && r.Tag is string g) return g;
             return "\uE713";
         }
 
@@ -122,6 +188,19 @@ namespace WinPlus
             }
         }
 
+        /// <summary>The features changed from outside (the welcome): the list, the side menu and home again.</summary>
+        internal void FeaturesChanged()
+        {
+            BuildFeatureList();
+            ApplyFeatureVisibility();
+            NavHome.IsChecked = true;
+            ShowPage("home");
+        }
+
+        /// <summary>General settings → "ask me again": the welcome's question once more.</summary>
+        private void OnAskAgain(object sender, RoutedEventArgs e) =>
+            Welcome.Open(this, set => { if (set && Application.Current is App app) { app.ApplyFeatures(); FeaturesChanged(); _ = Features.DownloadMissingAsync(); } });
+
         /// <summary>Hides the side-menu entries of features that are off.</summary>
         private void ApplyFeatureVisibility()
         {
@@ -140,7 +219,7 @@ namespace WinPlus
                 }
                 else if (child is RadioButton { CommandParameter: string key } nav)
                 {
-                    bool on = Features.IsNavOn(key) && !SidePrefs.IsHidden(key);
+                    bool on = NavOn(key) && !SidePrefs.IsHidden(key);
                     nav.Visibility = on && !folded ? Visibility.Visible : Visibility.Collapsed;
                     if (on) anyInGroup = true;
                     if (!on && nav.IsChecked == true) NavGeneral.IsChecked = true;
@@ -221,7 +300,6 @@ namespace WinPlus
         private BigFilesView? _bigView;
         private TempCleanView? _tempView;
         private DuplicatesView? _dupView;
-        private CleanupPage? _binView;
         private HotkeysPage? _hotkeysPage;
         private DesktopPage? _desktopPage;
         private RamView? _ramView;
@@ -229,17 +307,17 @@ namespace WinPlus
         private StartupPage? _startupPage;
         private DownloadsPage? _downloadsPage;
         private ConvertPage? _convertPage;
-        private ToolPage? _resizePage, _compressPage, _archivePage;
+        private ToolPage? _resizePage, _compressPage;
         private VideoPage? _videoPage;
         private AudioVideoPage? _audioVideoPage;
         private VideoEditPage? _videoEditPage;
-        private FindFilesView? _findView;
         private UninstallPage? _uninstallPage;
         private DiscordPage? _discordPage;
         private StartMenuPage? _startMenuPage;
         private TaskbarPage? _taskbarPage;
+        private WidgetsPage? _widgetsPage;
         private CapturePage? _capturePage;
-        private VolumePage? _volumePage;
+        private IslandPage? _islandPage;
         private SpecsPage? _specsPage;
         private GameModePage? _gamePage;
         private AnimationsPage? _animPage;
@@ -247,25 +325,25 @@ namespace WinPlus
 
         private FrameworkElement[] AllPages => new FrameworkElement[]
         {
-            PageHome, PageDesktop, PageBig, PageFind, PageTemp, PageDup, PageBin, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageTaskbar, PageDownloads, PageConvert, PageResize, PageCompress, PageArchive, PageAudioVideo, PageVideoEdit, PageVideo, PageCapture, PageVolume, PageSpecs, PageGame, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
+            PageHome, PageDesktop, PageBig, PageTemp, PageDup, PageHotkeys, PageRam, PageLock, PageStartup, PageUninstall, PageStartMenu, PageTaskbar, PageWidgets, PageIsland, PageDownloads, PageConvert, PageResize, PageCompress, PageAudioVideo, PageVideoEdit, PageVideo, PageCapture, PageSpecs, PageGame, PageAnim, PageWallpapers, PageDiscord, PageGeneral,
         };
 
         private void OnNavChanged(object sender, RoutedEventArgs e)
         {
-            if (PageGeneral == null) return;  // during startup
-            if (sender is RadioButton { CommandParameter: string key }) ShowPage(key);
+            if (PageGeneral == null || _opening) return;  // during startup; OpenPage shows the page itself
+            if (sender is RadioButton { CommandParameter: string key }) ShowPage(PartToShow(key));
         }
 
-        private void ShowPage(string key)
+        /// <param name="quiet">Built for the search: no tabs, not counted as opened.</param>
+        private void ShowPage(string key, bool quiet = false)
         {
+            key = PageFor(key);
             // Heavy pages are built only when first opened, so they cost nothing until then.
             FrameworkElement page = key switch
             {
                 "big" => Build(PageBig, () => BigHost.Content = _bigView ??= new BigFilesView()),
-                "find" => Build(PageFind, () => FindHost.Content = _findView ??= new FindFilesView()),
-                "temp" => Build(PageTemp, () => TempHost.Content = _tempView ??= new TempCleanView()),
+                "clean" => Build(PageTemp, () => TempHost.Content = _tempView ??= new TempCleanView()),
                 "dup" => Build(PageDup, () => DupHost.Content = _dupView ??= new DuplicatesView()),
-                "bin" => Build(PageBin, () => BinHost.Content = _binView ??= new CleanupPage()),
                 "hotkeys" => Build(PageHotkeys, () => HotkeysHost.Content = _hotkeysPage ??= new HotkeysPage()),
                 "desktop" => Build(PageDesktop, () => DesktopHost.Content = _desktopPage ??= new DesktopPage()),
                 "ram" => Build(PageRam, () => RamHost.Content = _ramView ??= new RamView()),
@@ -274,28 +352,32 @@ namespace WinPlus
                 "uninstall" => Build(PageUninstall, () => UninstallHost.Content = _uninstallPage ??= new UninstallPage()),
                 "startmenu" => Build(PageStartMenu, () => StartMenuHost.Content = _startMenuPage ??= new StartMenuPage()),
                 "wibnbar" => Build(PageTaskbar, () => TaskbarHostPage.Content = _taskbarPage ??= new TaskbarPage()),
+                "deskwidgets" => Build(PageWidgets, () => WidgetsHostPage.Content = _widgetsPage ??= new WidgetsPage()),
+                "island" => Build(PageIsland, () => IslandHostPage.Content = _islandPage ??= new IslandPage()),
                 "downloads" => Build(PageDownloads, () => DownloadsHost.Content = _downloadsPage ??= new DownloadsPage()),
                 "convert" => Build(PageConvert, () => ConvertHost.Content = _convertPage ??= new ConvertPage()),
                 "resize" => Build(PageResize, () => ResizeHost.Content = _resizePage ??= new ToolPage(MediaTools.Mode.Resize)),
                 "compress" => Build(PageCompress, () => CompressHost.Content = _compressPage ??= new ToolPage(MediaTools.Mode.Compress)),
-                "archive" => Build(PageArchive, () => ArchiveHost.Content = _archivePage ??= new ToolPage(MediaTools.Mode.Archive)),
                 "audiovideo" => Build(PageAudioVideo, () => AudioVideoHost.Content = _audioVideoPage ??= new AudioVideoPage()),
                 "videoedit" => Build(PageVideoEdit, () => VideoEditHost.Content = _videoEditPage ??= new VideoEditPage()),
                 "video" => Build(PageVideo, () => VideoHost.Content = _videoPage ??= new VideoPage()),
                 "capture" => Build(PageCapture, () => CaptureHost.Content = _capturePage ??= new CapturePage()),
-                "volume" => Build(PageVolume, () => VolumeHost.Content = _volumePage ??= new VolumePage()),
                 "specs" => Build(PageSpecs, () => SpecsHost.Content = _specsPage ??= new SpecsPage()),
                 "game" => Build(PageGame, () => GameHost.Content = _gamePage ??= new GameModePage()),
                 "anim" => Build(PageAnim, () => AnimHost.Content ??= _animPage ??= new AnimationsPage()),
                 "wallpapers" => Build(PageWallpapers, () => WallpapersHost.Content ??= _wallpapersPage ??= new WallpapersPage()),
                 "discord" => Build(PageDiscord, () => DiscordHost.Content = _discordPage ??= new DiscordPage()),
                 "general" => PageGeneral,
-                _ => Build(PageHome, () => HomeHost.Content = new HomePage(PageName, PageGlyph, OpenPage)),   // built again each time: features may have changed
+                _ => Build(PageHome, () => HomeHost.Content = new HomePage(PageName, PageGlyph, OpenPage,
+                         k => NavOn(k) && !SidePrefs.IsHidden(k), () => FindWindow.Open())),   // built again each time: features may have changed
             };
             foreach (var p in AllPages)
             {
                 p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
             }
+            if (quiet) return;
+            ShowTabs(key);
+            CountUse(NavKey(key));
         }
 
         private static FrameworkElement Build(FrameworkElement page, Action create)
@@ -330,11 +412,8 @@ namespace WinPlus
                 // Free the scan results; the page is rebuilt next time.
                 // Free the heavy pages; they are rebuilt next time.
                 _bigView?.Release();
-                _findView?.Release();
-                _findView = null;
-                FindHost.Content = null;
                 _dupView?.Release();
-                _bigView = null; _tempView = null; _dupView = null; _binView = null; _hotkeysPage = null; _desktopPage = null;
+                _bigView = null; _tempView = null; _dupView = null; _hotkeysPage = null; _desktopPage = null;
                 DesktopHost.Content = null;
                 _ramView?.Release();
                 _ramView = null;
@@ -347,10 +426,9 @@ namespace WinPlus
                 DownloadsHost.Content = null;
                 _convertPage = null;
                 ConvertHost.Content = null;
-                _resizePage = null; _compressPage = null; _archivePage = null;
+                _resizePage = null; _compressPage = null;
                 ResizeHost.Content = null;
                 CompressHost.Content = null;
-                ArchiveHost.Content = null;
                 _videoPage = null;
                 VideoHost.Content = null;
                 _capturePage = null;
@@ -358,7 +436,6 @@ namespace WinPlus
                 BigHost.Content = null;
                 TempHost.Content = null;
                 DupHost.Content = null;
-                BinHost.Content = null;
                 HotkeysHost.Content = null;
                 NavHome.IsChecked = true;   // next time it opens on the home tiles
                 ShowPage("home");

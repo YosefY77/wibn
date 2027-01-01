@@ -23,6 +23,9 @@ namespace WinPlus
                 Text = Lang.T("لما تضيف أو تشيل إضافة، ديسكورد يتسكّر ويفتح من جديد لحاله."),
             });
 
+            // ---- Update the add-ons (the newest build, now, without waiting for Wibn's own check)
+            Children.Add(UpdateRow());
+
             // ---- Discord's memory
             Children.Add(new TextBlock { Style = St("Section"), Text = Lang.T("الرام"), Margin = new Thickness(2, 24, 0, 8), FontSize = 18 });
             var trim = new CheckBox { Style = St("Switch"), IsChecked = SettingsStore.DiscordTrim };
@@ -30,6 +33,32 @@ namespace WinPlus
             trim.Unchecked += (_, _) => { SettingsStore.DiscordTrim = false; DiscordTrim.Apply(); };
             Children.Add(VideoPage.Row(trim, "\uE964", Lang.T("خفّف رام ديسكورد"),
                 Lang.T("لما ديسكورد مو قدامك، Wibn يرجّع لويندوز الرام اللي ما يستخدمها. ولما يكون قدامك ما يلمسه أبد."), 3));
+        }
+
+        private static Border UpdateRow()
+        {
+            var desc = new TextBlock { Style = St("RowDesc"), TextWrapping = TextWrapping.Wrap };
+            var button = new Button { Style = St("AccentButton"), Content = Lang.T("حدّث"), Padding = new Thickness(16, 6, 16, 6), MinWidth = 90, IsEnabled = DiscordMods.AnyDiscord };
+            void Show(string? note = null)
+            {
+                var built = DiscordMods.InstalledBuild;
+                desc.Text = note ?? (built is DateTime t
+                    ? Lang.F("النسخة اللي على الجهاز: {0}", t.ToString("yyyy/MM/dd h:mm tt", System.Globalization.CultureInfo.InvariantCulture))
+                    : Lang.T("ما فيه نسخة على الجهاز للحين (تنزل أول ما تضيف إضافة)"));
+            }
+            button.Click += async (_, _) =>
+            {
+                button.IsEnabled = false;
+                try
+                {
+                    bool updated = await DiscordMods.UpdateAsync(s => desc.Dispatcher.Invoke(() => desc.Text = s));
+                    Show(updated ? Lang.T("✓ تحدّثت الإضافات لآخر نسخة") + "\n" + desc.Text : Lang.T("✓ الإضافات آخر نسخة"));
+                }
+                catch (Exception ex) { Show(Lang.T("ما زبطت:") + " " + ex.Message); }
+                finally { button.IsEnabled = DiscordMods.AnyDiscord; }
+            };
+            Show();
+            return VideoPage.Row(button, "\uE777", Lang.T("تحديث الإضافات"), desc, 3);
         }
 
         private static Border ModRow(DiscordMods.Mod mod)

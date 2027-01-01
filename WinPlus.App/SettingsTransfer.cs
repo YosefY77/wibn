@@ -12,9 +12,12 @@ namespace WinPlus
     /// Wibn's settings in one small file (.wibn, JSON), and back: every setting under HKCU\Software\WinPlus and a few
     /// small files (appointments, the Start button's picture…).
     ///
-    /// Never in it: anything private (the phone's pairing code, the cookies for downloads) and what belongs to this PC
+    /// Only settings. Never in it: anything personal (your wallpapers, your calendar's appointments, the city for
+    /// prayer and weather, what you open most; and never at all: what you copied, the quick note, the shelf and the
+    /// download history, which live in their own files or only in memory and aren't read here), anything private
+    /// (the phone's pairing code, the cookies for downloads), this PC's programs (pins), and what belongs to this PC
     /// only while Wibn runs (window handles, work areas, Windows' own pointers and colors kept to put back, the locked
-    /// files' list).
+    /// files' list). A file from before that has some of these brings them in neither (the same list is skipped).
     ///
     /// A file brought in is applied at Wibn's next start, before anything reads a setting (while it runs, closing
     /// writes some settings again, e.g. where the bars are). The settings it had before are kept in
@@ -44,7 +47,7 @@ namespace WinPlus
         }
 
         /// <summary>Small files that are settings too (name in the WinPlus folder).</summary>
-        private static readonly string[] Files = { "appointments.json", "widgets.json", "start-icon.png" };
+        private static readonly string[] Files = { "widgets.json", "start-icon.png" };   // (appointments.json: personal, not any more)
 
         /// <summary>Never exported (key\value, or just a value name anywhere).</summary>
         private static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase)
@@ -58,12 +61,21 @@ namespace WinPlus
             // This PC's programs, not settings: on another PC they aren't there (pinned apps showed up empty).
             @"CustomTaskbar\Pins", @"CustomTaskbar\PinsPackaged", @"CustomTaskbar\TrayHidden", @"CustomTaskbar\TrayShown",
             @"GameMode\TaskExe", @"Widgets\DiscordTipShown", @"CustomTaskbar\PinsFromBackup",
+            // Wibn's own taskbar and Start menu: this PC's programs, and what Windows had pinned here.
+            @"WibnTaskbar\Pins", @"WibnTaskbar\WindowsPinsSeen", @"WibnTaskbar\PinsImported", @"WibnTaskbar\TaskbandPinsImported",
+            @"WibnTaskbar\StorePinsImported", @"StartMenu\Pins", @"StartMenu\PinsSet", @"StartMenu\WindowsPinsSeen",
+            // Personal: your wallpapers (your pictures and videos), where you are, when you last cleaned.
+            @"Wallpapers\List", @"Wallpapers\Current", @"Island\City", @"LastClean",
         };
+
+        /// <summary>Whole keys never exported: personal (what you open most, for the home page).</summary>
+        private static readonly string[] SkipKeys = { "PageUse" };
         private static readonly string[] SkipNames = { "AppBar", "WasShared" };
 
         private static bool Skipped(string key, string name)
         {
             if (Skip.Contains(key.Length == 0 ? name : key + "\\" + name)) return true;
+            if (SkipKeys.Any(k => key.Equals(k, StringComparison.OrdinalIgnoreCase) || key.StartsWith(k + "\\", StringComparison.OrdinalIgnoreCase))) return true;
             if (SkipNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
             string n = name.ToLowerInvariant();
             return n.Contains("cookie") || n.Contains("token") || n.Contains("password");

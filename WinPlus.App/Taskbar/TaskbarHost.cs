@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -38,6 +38,9 @@ namespace WinPlus
 
         public static bool Running => _shell != null;
 
+        /// <summary>The icons next to the clock (null while Wibn's taskbar is off): the floating island shows them too.</summary>
+        public static ManagedShell.WindowsTray.NotificationArea? Tray => _shell?.NotificationArea;
+
         /// <summary>The last window in front that isn't one of Wibn's (for the "in front" mark and minimize on click).</summary>
         public static IntPtr Foreground { get; private set; }
         public static event Action? ForegroundChanged;
@@ -63,6 +66,8 @@ namespace WinPlus
                 var config = ShellManager.DefaultShellConfig;
                 config.EnableTasksService = true;
                 config.AutoStartTasksService = false;
+                // Windows' big icons (32 px), not the 16 px ones ManagedShell asks for by default.
+                config.TaskIconSize = ManagedShell.Common.Enums.IconSize.Large;
                 config.EnableTrayService = true;
                 config.AutoStartTrayService = false;
                 config.PinnedNotifyIcons = NotificationArea.DEFAULT_PINNED;
@@ -78,6 +83,7 @@ namespace WinPlus
                 return;
             }
 
+            TaskbarGuard.Launch();   // Windows' taskbar comes back even if Wibn ends in a way it can't catch
             TaskbarApps.Attach(_shell.Tasks.GroupedWindows);
             Foreground = GetForegroundWindow();
             Hook();
@@ -105,8 +111,16 @@ namespace WinPlus
                 _shell = null;
                 ShowWindowsTaskbars();
                 ForgetExplorer();
+                TaskbarGuard.Release();   // put back the normal way: the guard can go
                 CrashLog.Note("Wibn taskbar off");
             }
+        }
+
+        /// <summary>For the guard process (Wibn ended): Windows' taskbar shown and set as it was.</summary>
+        public static void RecoverAfterCrash()
+        {
+            ShowWindowsTaskbars();
+            try { RecoverExplorer(); } catch (Exception ex) { CrashLog.Write("taskbar guard", ex); }
         }
 
         /// <summary>Wibn is closing because of an error: Windows' taskbar back as it was, the best it can.</summary>
@@ -216,8 +230,7 @@ namespace WinPlus
                 // The main one first, so the extra ones on the same edge stack beyond it.
                 var main = new MainBar(monitor, tray);
                 _bars.Add(main);
-                foreach (var edge in TaskbarSettings.ExtraBars)
-                    _bars.Add(new ExtraBar(monitor, edge == "top"));
+                // (The extra taskbars are in the main one's row: see MainBar.)
             }
             // What covers each screen is known before the bars show, so a bar doesn't take its part of
             // the screen just to give it back a moment later (Windows would lay out everything twice).
@@ -247,6 +260,14 @@ namespace WinPlus
         /// </summary>
         private static void ApplyCover(WibnAppBar bar, Cover cover)
         {
+            bar.CatchMouse = false;   // (only while brought up from the edge)
+            if (bar.Monitor == _startScreen && cover != Cover.None)
+            {
+                // The Start menu is open on this screen: its taskbars show with it, over the window,
+                // as Windows' taskbar does, without taking space from the screen.
+                bar.SetState(visible: true, reserve: !TaskbarSettings.HideOnMaximize && cover == Cover.FullScreen);
+                return;
+            }
             if (TaskbarSettings.HideOnMaximize)
             {
                 // Hiding for maximized windows: the bars never keep their part of the screen (as Windows'
@@ -314,6 +335,8 @@ namespace WinPlus
             {
                 case EVENT_SYSTEM_FOREGROUND:
                     GetWindowThreadProcessId(hwnd, out uint pid);
+                    // Windows' own Start menu (when Wibn's isn't the one in use) came to the front, or left it.
+                    if (pid != _ownPid) SetStartOpen(IsWindowsStart(pid), windows: true, hwnd);
                     if (pid != _ownPid && hwnd != Foreground)
                     {
                         Foreground = hwnd;
@@ -402,6 +425,91 @@ namespace WinPlus
             return r.Left <= s.Left && r.Top <= s.Top && r.Right >= s.Right && r.Bottom >= s.Bottom;
         }
 
+        // ---- The Start menu: the taskbars show with it -------------------------------------------------
+
+        private static IntPtr _startScreen;        // the screen the Start menu is open on (zero: closed)
+        private static bool _windowsStartOpen;
+        private static readonly Dictionary<uint, bool> _startPids = new();
+
+        /// <summary>Wibn's Start menu opened or closed (StartMenuWindow tells).</summary>
+        public static void OnWibnStart(bool open) => SetStartOpen(open, windows: false, IntPtr.Zero);
+
+        /// <summary>A Start menu opened on this screen, or closed (zero). The floating island comes up with it.</summary>
+        public static event Action<IntPtr>? StartChanged;
+
+        /// <summary>The screen a Start menu is open on now (zero: none).</summary>
+        public static IntPtr StartScreen => _startScreen;
+
+        private static void SetStartOpen(bool open, bool windows, IntPtr startWindow)
+        {
+            if (windows)
+            {
+                if (open == _windowsStartOpen) return;
+                _windowsStartOpen = open;
+                if (!open && StartMenu.IsOpen) return;   // Wibn's is the one open
+            }
+            if (_shell == null) return;
+            IntPtr screen = IntPtr.Zero;
+            if (open)
+            {
+                // Windows' Start: the screen its own window is on (the Win key opens it on the screen of the window
+                // in front, not always the one the mouse is on: with the mouse on the other screen, the wrong
+                // screen's taskbar came up). Wibn's: the screen the mouse is on (it opens there).
+                if (startWindow != IntPtr.Zero) screen = MonitorFromWindow(startWindow, MONITOR_DEFAULTTONEAREST);
+                else
+                {
+                    GetCursorPos(out var p);
+                    screen = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+                }
+            }
+            if (screen == _startScreen) return;
+            var before = _startScreen;
+            _startScreen = screen;
+            TaskbarDiag.Log(open ? $"start menu open on screen {screen.ToInt64():X} ({(windows ? "Windows'" : "Wibn's")})" : "start menu closed");
+            StartChanged?.Invoke(screen);
+            foreach (var bar in _bars.Where(b => b.Monitor == before || b.Monitor == screen))
+                ApplyCover(bar, _cover.TryGetValue(bar.Monitor, out var c) ? c : Cover.None);
+        }
+
+        /// <summary>Is this process Windows' Start menu?</summary>
+        private static bool IsWindowsStart(uint pid)
+        {
+            if (_startPids.TryGetValue(pid, out bool known)) return known;
+            bool start = false;
+            try
+            {
+                using var p = Process.GetProcessById((int)pid);
+                // StartMenuExperienceHost on most Windows 11; on newer builds the Start menu is drawn by SearchHost
+                // (seen in the log: the Win key brought SearchHost's CoreWindow to the front). Windows' search is
+                // SearchHost too: the taskbar shows with it, as with Windows' own taskbar.
+                start = p.ProcessName.Equals("StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase)
+                     || p.ProcessName.Equals("SearchHost", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { }
+            if (_startPids.Count > 256) _startPids.Clear();
+            _startPids[pid] = start;
+            if (start) TaskbarDiag.Log($"start menu process: {pid}");
+            return start;
+        }
+
+        /// <summary>
+        /// How much of a screen's bottom and top the taskbars cover without keeping it (pixels), so the
+        /// Start menu opens above them and not under them.
+        /// </summary>
+        public static (int top, int bottom) UncountedEdges(System.Drawing.Rectangle screen)
+        {
+            int top = 0, bottom = 0;
+            foreach (var bar in _bars)
+            {
+                if (bar.Reserving || bar.ScreenRect() is not RECT r) continue;
+                var m = MonitorInfo(bar.Monitor).rcMonitor;
+                if (m.Left != screen.Left || m.Top != screen.Top || m.Right != screen.Right || m.Bottom != screen.Bottom) continue;
+                int thick = (int)Math.Ceiling(bar.Thickness * bar.PixelsPerDip);
+                if (bar.Edge == ABE_TOP) top += thick; else bottom += thick;
+            }
+            return (top, bottom);
+        }
+
         /// <summary>A normal app window that's showing (not Wibn's, not the desktop, not a tool window or a small always-on-top one).</summary>
         private static bool Counts(IntPtr h)
         {
@@ -428,9 +536,20 @@ namespace WinPlus
                 _triggers.Remove(t);
             }
             if (!hidden) return;
-            foreach (bool top in _bars.Where(b => b.Monitor == monitor).Select(b => b.Edge == ABE_TOP).Distinct())
+            // Only under where the bars are: the mouse at the edge under a gap (between the clock's bar and
+            // the main one, beside a Mac-style dock) brings nothing up.
+            var places = new List<(bool top, int from, int to)>();
+            foreach (var bar in _bars.Where(b => b.Monitor == monitor))
             {
-                var trigger = new EdgeTrigger(monitor, top);
+                bool top = bar.Edge == ABE_TOP;
+                if (bar.ScreenRect() is not RECT r) { places.Add((top, 0, 0)); continue; }
+                double px = bar.PixelsPerDip;
+                foreach (var (from, to) in bar.Spans())
+                    places.Add((top, r.Left + (int)Math.Floor(from * px), r.Left + (int)Math.Ceiling(to * px)));
+            }
+            foreach (var (top, from, to) in places.Distinct())
+            {
+                var trigger = new EdgeTrigger(monitor, top, from, to);
                 trigger.Touched += OnEdgeTouched;
                 trigger.Gone += OnEdgeLeft;
                 _triggers.Add(trigger);
@@ -475,7 +594,11 @@ namespace WinPlus
             if (!_cover.TryGetValue(trigger.Monitor, out var c) || c != Cover.Maximized) return;
             int edge = trigger.AtTop ? ABE_TOP : ABE_BOTTOM;
             // Over the window, without taking space from it.
-            foreach (var bar in _bars.Where(b => b.Monitor == trigger.Monitor && b.Edge == edge)) bar.SetState(visible: true, reserve: false);
+            foreach (var bar in _bars.Where(b => b.Monitor == trigger.Monitor && b.Edge == edge))
+            {
+                bar.CatchMouse = true;   // the mouse is over it as soon as it shows, wherever it is on it
+                bar.SetState(visible: true, reserve: false);
+            }
         }
 
         private static void OnBarMouseLeave(WibnAppBar bar)

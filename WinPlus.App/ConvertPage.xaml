@@ -19,7 +19,7 @@
             </DockPanel>
         </Border>
 
-        <UniformGrid Columns="2" Margin="-3,0">
+        <local:OptionGrid Columns="2" Margin="-3,0">
             <Border Style="{StaticResource Row}" Margin="3,0,3,6">
                 <DockPanel>
                     <CheckBox x:Name="EnabledBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
@@ -44,7 +44,7 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
-        </UniformGrid>
+        </local:OptionGrid>
 
         <Border Style="{StaticResource Row}" Margin="0,0,0,6">
             <DockPanel>
@@ -60,7 +60,7 @@
         </Border>
 
         <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'الصيغ'}" Margin="2,24,0,8" FontSize="18"/>
-        <UniformGrid Columns="3" Margin="-3,0">
+        <local:OptionGrid Columns="3" MinColumnWidth="260" Margin="-3,0">
             <Border Style="{StaticResource Row}" Margin="3,0,3,6">
                 <DockPanel>
                     <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;"/>
@@ -91,6 +91,6 @@
                 </StackPanel>
                 </DockPanel>
             </Border>
-        </UniformGrid>
+        </local:OptionGrid>
     </StackPanel>
 </UserControl>

@@ -30,6 +30,7 @@ namespace WinPlus
             // the language too. Not in the helper processes.
             if (e.Args.Length == 0) SettingsTransfer.ApplyPending();
             Lang.Init(this);  // Arabic or English, before any window
+            AccentColor.Init(this);   // the app's color (white, or the one picked), before any window
             if (probe) BootProbe.Mark("settings brought in + language");
 
             // The Start menu's key helper (as admin, from its scheduled task), or setting it up / removing it:
@@ -45,6 +46,15 @@ namespace WinPlus
             if (e.Args.Length == 2 && e.Args[0] == "--start-icons")
             {
                 Shutdown(StartMenu.RunIconHelper(e.Args[1]));
+                return;
+            }
+
+            // While Wibn's taskbar is on: a small process that brings Windows' taskbar back if Wibn ends
+            // without doing it itself (a crash it can't catch, ended from Task Manager…).
+            // WinPlus.exe --taskbar-guard <Wibn's process id>
+            if (e.Args.Length == 2 && e.Args[0] == "--taskbar-guard")
+            {
+                Shutdown(TaskbarGuard.Run(e.Args[1]));
                 return;
             }
 
@@ -152,7 +162,9 @@ namespace WinPlus
             CrashLog.Note($"started ({(e.Args.Contains("--tray") ? "with Windows" : "by hand")})");
             CrashLog.CheckLastRun();   // closed by a crash last time? Windows' report of it goes into crash.log
             BootProbe.Mark("last run's crash check");
-            SessionEnding += (_, _) => { IsSessionEnding = true; CrashLog.CleanExit(); };   // Windows shutting down / signing out: not a crash
+            SessionEnding += (_, e) => { IsSessionEnding = true; CrashLog.Note($"Windows is ending the session ({e.ReasonSessionEnding})"); CrashLog.CleanExit(); };   // Windows shutting down / signing out: not a crash
+            // How Wibn ends, when it ends by itself (a kill from outside leaves no line: that says it too).
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => CrashLog.Note("Wibn's process is ending (exit code " + Environment.ExitCode + ")");
             SettingsStore.EnsureStartup();
             BootProbe.Mark("startup entry checked");
 
@@ -196,12 +208,12 @@ namespace WinPlus
             // Extras of the chosen features (FFmpeg, yt-dlp) download in the background.
             // The file-transfer feature is gone (2.9): drop the sendme it downloaded.
             _ = Task.Run(() => { try { var d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinPlus", "sendme"); if (System.IO.Directory.Exists(d)) System.IO.Directory.Delete(d, true); } catch { } });
-            _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => Features.DownloadMissingAsync());
+            _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => Welcome.Pending ? Task.CompletedTask : Features.DownloadMissingAsync());   // first run: after the welcome
             // Discord add-ons added before: they get this version's build.
             _ = Task.Delay(TimeSpan.FromSeconds(20)).ContinueWith(_ => DiscordMods.RefreshIfInstalled());
 
             // First run of a new version: show what's in it (once).
-            _ = Dispatcher.BeginInvoke(new Action(WhatsNew.ShowIfNew), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            _ = Dispatcher.BeginInvoke(new Action(() => { if (!Welcome.Pending) WhatsNew.ShowIfNew(); }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
             // New version? Check a little after start, then every 12 hours.
             var updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -221,11 +233,22 @@ namespace WinPlus
             BootProbe.Mark("OnStartup done");
         }
 
+        /// <summary>The welcome closed (the features may be new): everything follows them, then the window opens on home.</summary>
+        internal void AfterWelcome()
+        {
+            ApplyFeatures();
+            _window?.FeaturesChanged();
+            ShowWindow();
+            _ = Features.DownloadMissingAsync();   // the extras of what was chosen (FFmpeg, yt-dlp)
+        }
+
         /// <summary>Starts / stops the background parts to match the chosen features.</summary>
         public void ApplyFeatures(bool starting = false)
         {
             StartMenu.Apply();       // Wibn's Start menu, if chosen
             TaskbarHost.Apply();     // Wibn's taskbar, if chosen (or Windows' put back if Wibn closed with it on)
+            DeskWidgets.Apply();     // the desktop widgets (after the taskbar: their grid stays above it)
+            Island.Apply();          // the floating island at the top of the screen
             if (starting) BootProbe.Mark("  Start menu");
             MemoryTrim.StartIdle();
             if (Features.IsOn("discord")) DiscordTrim.Apply();   // Discord's memory it doesn't use, while it's not in front  // memory nothing uses goes back to Windows now and then
@@ -353,6 +376,8 @@ namespace WinPlus
         private void ShowWindow()
         {
             if (_window == null) return;
+            // The very first time: "what do you want from Wibn?" first, then the window.
+            if (Welcome.Pending) { Welcome.Open(null, _ => AfterWelcome()); return; }
             _window.Show();
             if (_window.WindowState == WindowState.Minimized)
                 _window.WindowState = WindowState.Normal;
@@ -376,6 +401,8 @@ namespace WinPlus
             CrashLog.CleanExit();
             StartMenu.Stop();       // the Windows key opens Windows' Start again
             TaskbarHost.Stop();     // Windows' taskbar back
+            DeskWidgets.Stop();
+            Island.Stop();
             Relocker.LockAllNow();
             DragSpaceHook.Stop();
             FileUndo.FinishAll();

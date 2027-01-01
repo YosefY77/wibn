@@ -24,7 +24,7 @@
         <TextBlock x:Name="ResultText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,0,0,12"
                    Visibility="Collapsed"/>
 
-        <UniformGrid Columns="2" Margin="-3,0">
+        <local:OptionGrid Columns="2" Margin="-3,0">
             <Border Style="{StaticResource Row}" Margin="3,0,3,6">
                 <DockPanel>
                     <CheckBox x:Name="RelockBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
@@ -59,7 +59,7 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
-        </UniformGrid>
+        </local:OptionGrid>
 
         <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'الملفات المقفولة'}"/>
         <TextBlock x:Name="EmptyText" Foreground="{StaticResource Muted}" FontSize="12" Margin="2,0,0,0"

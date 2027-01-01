@@ -38,6 +38,8 @@ namespace WinPlus
                 Lang.T("يلوّن ديسكورد كله باللون اللي تختاره: الخلفيات والقوائم والرسايل"), "\uE790"),
             new("VolumeBooster", Lang.T("رفع الصوت"),
                 Lang.T("شريط صوت أي شخص أو ستريم يوصل لضعف الحد العادي، لو صوته واطي"), "\uE767"),
+            new("WibnIsland", Lang.T("الجزيرة العائمة"),
+                Lang.T("يوصّل ديسكورد بجزيرة Wibn: مين معك بالروم ومين يتكلم، وميوت وديفن وخروج وإرسال رسالة من الجزيرة"), "\uE716"),
             new("NoTrack", Lang.T("منع التتبّع"),
                 Lang.T("يوقف تتبّع ديسكورد لاستخدامك وتقارير الأعطال اللي يرسلها عنك"), "\uE72E", "disableAnalytics"),
         };
@@ -231,6 +233,29 @@ namespace WinPlus
                 return updated;
             }
             finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { } }
+        }
+
+        /// <summary>When the build on the PC was made (local time), or null if there's none.</summary>
+        public static DateTime? InstalledBuild =>
+            DateTime.TryParse(Stamp(InstalledVersion()), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t)
+                ? t.ToLocalTime() : null;
+
+        /// <summary>
+        /// "Update the add-ons" (pressed in Wibn): the newest build (GitHub's, or the one inside Wibn if it's newer,
+        /// like one just made with update-discord-mod.ps1) put on the PC, and Discord opened again so it loads it
+        /// now. Gives back whether there was a newer one.
+        /// </summary>
+        public static async Task<bool> UpdateAsync(Action<string>? status = null)
+        {
+            status?.Invoke(Lang.T("أدور على نسخة أحدث…"));
+            bool updated = await EnsureLatestAsync();
+            if (!updated) return false;
+            if (Injected)
+            {
+                status?.Invoke(Lang.T("تحدّث، ديسكورد يفتح من جديد…"));
+                await Task.Run(() => StartDiscord(StopDiscord()));
+            }
+            return true;
         }
 
         /// <summary>A little after Wibn starts: add-ons already added get the newest build (Discord takes it on its next start).</summary>

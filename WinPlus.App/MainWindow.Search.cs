@@ -32,7 +32,7 @@ namespace WinPlus
         // Pages built for the search: the ones with options. Not the ones that scan, measure or watch as they open.
         private static readonly string[] SearchPages =
         {
-            "hotkeys", "desktop", "startmenu", "wibnbar", "lock", "downloads", "convert", "resize", "compress", "archive", "audiovideo", "videoedit", "video", "capture",
+            "hotkeys", "desktop", "startmenu", "wibnbar", "deskwidgets", "lock", "downloads", "convert", "resize", "compress", "audiovideo", "videoedit", "video", "capture",
             "game", "anim", "wallpapers", "discord",
         };
 
@@ -83,12 +83,14 @@ namespace WinPlus
             foreach (var hit in SearchIndex())
             {
                 if (!Features.IsNavOn(hit.Page) || SidePrefs.IsHidden(hit.Page)) continue;
+                if (!NavOn(NavKey(hit.Page)) || SidePrefs.IsHidden(NavKey(hit.Page))) continue;   // its side-menu page (a group) is off or hidden
                 if (hit.Row != null && RowId(hit.Row) is { } id && SidePrefs.IsHidden(id)) continue;
                 int score = Score(words, hit);
                 if (score == 0) continue;
-                if (!pages.TryGetValue(hit.Page, out var p)) p = (false, new List<(SearchHit, int)>());
+                string nav = NavKey(hit.Page);   // a part of a group is found under the group
+                if (!pages.TryGetValue(nav, out var p)) p = (false, new List<(SearchHit, int)>());
                 if (hit.Row == null) p.Page = true; else p.Options.Add((hit, score));
-                pages[hit.Page] = p;
+                pages[nav] = p;
             }
 
             SideList.Children.Clear();
@@ -179,6 +181,9 @@ namespace WinPlus
             foreach (var nav in _navOrder.OfType<RadioButton>().Append(NavGeneral))
                 if (nav.CommandParameter is string key)
                     list.Add(new SearchHit(key, nav.Content?.ToString() ?? key, "", null));
+            foreach (var (_, parts) in PageGroups)   // the parts of a group, by their own names too
+                foreach (var (part, name) in parts)
+                    list.Add(new SearchHit(part, Lang.T(name), "", null));
 
             // The option pages, built now if they weren't yet (hidden: the page shown stays the same).
             foreach (var key in SearchPages)
@@ -203,7 +208,7 @@ namespace WinPlus
         private void BuildForSearch(string key)
         {
             var shown = AllPages.FirstOrDefault(p => p.Visibility == Visibility.Visible);
-            ShowPage(key);
+            ShowPage(key, quiet: true);
             foreach (var p in AllPages) p.Visibility = p == shown ? Visibility.Visible : Visibility.Collapsed;
         }
 

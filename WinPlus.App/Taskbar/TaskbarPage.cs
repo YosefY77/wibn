@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -13,7 +14,6 @@ namespace WinPlus
         private static Style St(string key) => (Style)Application.Current.FindResource(key);
         private static Brush Res(string key) => (Brush)Application.Current.FindResource(key);
 
-        private readonly StackPanel _extras = new();
         private readonly FrameworkElement _parts;
 
         public TaskbarPage()
@@ -39,7 +39,14 @@ namespace WinPlus
             style.Items.Add(Lang.T("مثل الماك"));
             style.SelectedIndex = TaskbarSettings.Style;
             style.SelectionChanged += (_, _) => TaskbarSettings.Style = style.SelectedIndex;
-            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var grid = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var size = new ComboBox { Width = 170, VerticalAlignment = VerticalAlignment.Center };
+            size.Items.Add(Lang.T("صغير"));
+            size.Items.Add(Lang.T("وسط"));
+            size.Items.Add(Lang.T("كبير"));
+            size.SelectedIndex = TaskbarSettings.Size;
+            size.SelectionChanged += (_, _) => TaskbarSettings.Size = size.SelectedIndex;
+            grid.Children.Add(Row(size, "\uE740", Lang.T("الحجم"), Lang.T("حجم التاسك بار والأيقونات مع بعض")));
             grid.Children.Add(Row(style, "\uE771", Lang.T("الشكل"),
                 Lang.T("ويندوز: شريط بعرض الشاشة. الماك: شريط عائم بالنص، تكبّره أو تصغّره بالسحب من طرفه اليمين أو اليسار")));
 
@@ -49,7 +56,7 @@ namespace WinPlus
             grid.Children.Add(Row(magnifyOn, "\uE71E", Lang.T("تكبير الأيقونات تحت الماوس"),
                 Lang.T("الأيقونة اللي تحت الماوس تكبر واللي جنبها شوي، مثل الماك")));
 
-            var strength = new PillSlider(Res("Line"), Res("Accent"), Brushes.White) { Width = 170, Value = TaskbarSettings.Magnify };
+            var strength = new PillSlider(Res("Line"), Brushes.White, Brushes.White) { Width = 170, Value = TaskbarSettings.Magnify };
             var strengthText = new TextBlock { Style = St("RowDesc"), Width = 44, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             strengthText.Text = (int)strength.Value + "%";
             // Saved a moment after you stop moving it (every save lays the taskbars out again).
@@ -89,9 +96,13 @@ namespace WinPlus
 
             // ---- Behaviour
             parts.Children.Add(Section(Lang.T("التاسك بارات")));
-            var grid2 = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var grid2 = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            grid2.Children.Add(Switch("\uE916", Lang.T("تاسك بار الساعة"), Lang.T("الساعة والأيقونات اللي جنبها واللغة. طفّه لو تستخدم الجزيرة العائمة، فيها كل هذا"),
+                () => TaskbarSettings.ShowClock, v => TaskbarSettings.ShowClock = v));
             grid2.Children.Add(Switch("\uE823", Lang.T("الساعة لحالها"), Lang.T("الساعة في تاسك بار صغير لحاله جنب التاسك بار الأساسي"),
                 () => TaskbarSettings.SeparateClock, v => TaskbarSettings.SeparateClock = v));
+            grid2.Children.Add(Switch("\uE774", Lang.T("لغة الكيبورد"), Lang.T("لغة الكتابة الحالية (ENG أو ARA) جنب الساعة. اضغطها وتتغير"),
+                () => TaskbarSettings.ShowLanguage, v => TaskbarSettings.ShowLanguage = v));
             grid2.Children.Add(Switch("\uE740", Lang.T("تختفي مع النوافذ المكبّرة"), Lang.T("لما تكبّر نافذة تختفي كل التاسك بارات وتاخذ النافذة الشاشة كاملة. خلّ الماوس عند طرف الشاشة وتطلع. وهي شغالة، التاسك بارات ما تحجز مكان من الشاشة"),
                 () => TaskbarSettings.HideOnMaximize, v => TaskbarSettings.HideOnMaximize = v));
             grid2.Children.Add(SliderRow("\uE916", Lang.T("وقت الانتظار قبل ما يطلع"), Lang.T("كم يظل الماوس عند طرف الشاشة قبل ما يطلع التاسك بار المختفي"),
@@ -100,65 +111,19 @@ namespace WinPlus
                 () => TaskbarSettings.AllScreens, v => TaskbarSettings.AllScreens = v));
             parts.Children.Add(grid2);
 
-            // ---- Extra taskbars
-            parts.Children.Add(Section(Lang.T("تاسك بارات إضافية")));
-            parts.Children.Add(new TextBlock
-            {
-                Style = St("RowDesc"), Margin = new Thickness(2, 0, 0, 8), TextWrapping = TextWrapping.Wrap,
-                Text = Lang.T("تاسك بارات فاضية فوق أو تحت الشاشة. كل واحد ياخذ مكانه من الشاشة، والنوافذ المكبّرة توقف عنده."),
-            });
-            var addTop = new Button { Style = St("FlatButton"), Content = Lang.T("إضافة فوق"), Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 8, 0) };
-            var addBottom = new Button { Style = St("FlatButton"), Content = Lang.T("إضافة تحت"), Padding = new Thickness(14, 5, 14, 5) };
-            addTop.Click += (_, _) => AddExtra("top");
-            addBottom.Click += (_, _) => AddExtra("bottom");
-            var addRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            addRow.Children.Add(addTop);
-            addRow.Children.Add(addBottom);
-            parts.Children.Add(addRow);
-            parts.Children.Add(_extras);
             Children.Add(parts);
 
-            BuildExtras();
             UpdateEnabled(on.IsChecked == true);
         }
 
         private void UpdateEnabled(bool on) => _parts.IsEnabled = on;
-
-        private void AddExtra(string edge)
-        {
-            var list = TaskbarSettings.ExtraBars;
-            if (list.Count >= 6) return;
-            list.Add(edge);
-            TaskbarSettings.ExtraBars = list;
-            BuildExtras();
-        }
-
-        private void BuildExtras()
-        {
-            _extras.Children.Clear();
-            var list = TaskbarSettings.ExtraBars;
-            for (int i = 0; i < list.Count; i++)
-            {
-                int index = i;
-                var remove = new Button { Style = St("FlatButton"), Content = Lang.T("حذف"), Padding = new Thickness(14, 5, 14, 5) };
-                remove.Click += (_, _) =>
-                {
-                    var now = TaskbarSettings.ExtraBars;
-                    if (index < now.Count) now.RemoveAt(index);
-                    TaskbarSettings.ExtraBars = now;
-                    BuildExtras();
-                };
-                string where = list[i] == "top" ? Lang.T("فوق") : Lang.T("تحت");
-                _extras.Children.Add(Row(remove, list[i] == "top" ? "\uE70E" : "\uE70D", Lang.F("تاسك بار إضافي ({0})", where), Lang.T("فاضي للحين")));
-            }
-        }
 
         // ---- Building blocks ----------------------------------------------------------------------
 
         /// <summary>A row with a slider (0–100), its value shown beside it, saved a moment after it stops moving.</summary>
         private static Border SliderRow(string icon, string title, string desc, int value, int least, Func<int, string> label, Action<int> save)
         {
-            var slider = new PillSlider(Res("Line"), Res("Accent"), Brushes.White) { Width = 170, Value = Math.Clamp(value, 0, 100) };
+            var slider = new PillSlider(Res("Line"), Brushes.White, Brushes.White) { Width = 170, Value = Math.Clamp(value, 0, 100) };
             var text = new TextBlock { Style = St("RowDesc"), Width = 50, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             text.Text = label((int)slider.Value);
             var wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };

@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:WinPlus">
     <StackPanel>
-        <UniformGrid Columns="2" Margin="-3,0">
+        <local:OptionGrid Columns="2" Margin="-3,0">
             <Border Style="{StaticResource Row}" Margin="3,0,3,6">
                 <DockPanel>
                     <CheckBox x:Name="EnabledBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
@@ -26,7 +26,7 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
-        </UniformGrid>
+        </local:OptionGrid>
 
         <!-- Size: Windows' own pointer size, works with or without the custom pointer -->
         <Border Style="{StaticResource Row}">

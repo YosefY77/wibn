@@ -6,13 +6,29 @@ using System.Windows.Media;
 namespace WinPlus
 {
     /// <summary>
-    /// A slider like Windows 11's: a thin rounded track, the filled part in the accent color, and a round
-    /// thumb with an accent dot that grows under the mouse. 0–100. Drag, click anywhere, or the wheel.
+    /// A slider: a soft rounded track, the filled part in the accent color, and a plain white round thumb with a
+    /// soft shadow that grows a little under the mouse and while dragged. For sound it can show the sound
+    /// itself moving: <see cref="Level"/> lights the filled part as far as the sound reaches. 0–100. Drag, click
+    /// anywhere, or the wheel.
     /// </summary>
     internal sealed class PillSlider : FrameworkElement
     {
         private readonly Brush _track, _fill, _thumb;
-        private static readonly Pen ThumbEdge = Freeze(new Pen(new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), 1));
+        private static readonly Brush Shadow = Freeze(new SolidColorBrush(Color.FromArgb(0x38, 0, 0, 0)));
+        private double _level;
+
+        /// <summary>How loud the sound is now (0..1): the filled part lights up that far (set it as the sound plays).</summary>
+        public double Level
+        {
+            get => _level;
+            set
+            {
+                double v = Math.Clamp(value, 0, 1);
+                if (Math.Abs(v - _level) < 0.01) return;
+                _level = v;
+                InvalidateVisual();
+            }
+        }
         private double _value;
         private bool _dragging;
 
@@ -47,7 +63,9 @@ namespace WinPlus
             MouseLeave += (_, _) => InvalidateVisual();
         }
 
-        private const double Edge = 10;   // room for the thumb at each end
+        /// <summary>The round thumb's radius (10 by default; smaller ones for small places, like a widget).</summary>
+        public double ThumbRadius { get; set; } = 10;
+        private double Edge => ThumbRadius;   // room for the thumb at each end
 
         protected override void OnRender(DrawingContext dc)
         {
@@ -55,12 +73,20 @@ namespace WinPlus
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, ActualHeight));   // the whole of it takes clicks
             if (w < 2 * Edge) return;
             double x0 = Edge, x1 = w - Edge, x = x0 + (x1 - x0) * _value / 100;
-            dc.DrawRoundedRectangle(_track, null, new Rect(x0, cy - 2, x1 - x0, 4), 2, 2);
-            if (IsEnabled && x > x0) dc.DrawRoundedRectangle(_fill, null, new Rect(x0, cy - 2, x - x0, 4), 2, 2);
+            double k = ThumbRadius / 10, t = Math.Max(4, 6 * k);
+            dc.DrawRoundedRectangle(_track, null, new Rect(x0 - t / 2, cy - t / 2, x1 - x0 + t, t), t / 2, t / 2);
+            if (IsEnabled && x > x0 - t / 2)
+            {
+                // The filled part a little dimmed, and the sound playing in it at full brightness as far as it reaches.
+                dc.PushOpacity(0.6);
+                dc.DrawRoundedRectangle(_fill, null, new Rect(x0 - t / 2, cy - t / 2, x - x0 + t, t), t / 2, t / 2);
+                dc.Pop();
+                if (_level > 0.01) dc.DrawRoundedRectangle(_fill, null, new Rect(x0 - t / 2, cy - t / 2, (x - x0) * _level + t, t), t / 2, t / 2);
+            }
             if (!IsEnabled) return;
-            dc.DrawEllipse(_thumb, ThumbEdge, new Point(x, cy), 10, 10);
-            double dot = _dragging ? 4 : IsMouseOver ? 6 : 5;
-            dc.DrawEllipse(_fill, null, new Point(x, cy), dot, dot);
+            double r = ThumbRadius * (_dragging ? 0.95 : IsMouseOver ? 0.9 : 0.78);
+            dc.DrawEllipse(Shadow, null, new Point(x, cy + 0.8), r + 1.2, r + 1.2);   // a soft shadow under it
+            dc.DrawEllipse(_thumb, null, new Point(x, cy), r, r);
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)

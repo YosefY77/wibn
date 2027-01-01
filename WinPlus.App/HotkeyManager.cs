@@ -43,6 +43,7 @@ namespace WinPlus
             ("monitor_off", Lang.T("إطفاء الشاشة")),
             ("lock", Lang.T("قفل الجهاز")),
             ("show_winplus", Lang.T("فتح Wibn")),
+            ("find_file", Lang.T("ابحث عن ملف")),
         };
 
         public static event Action? ShowAppRequested;
@@ -152,6 +153,7 @@ namespace WinPlus
                         break;
                     case "lock": LockWorkStation(); break;
                     case "show_winplus": ShowAppRequested?.Invoke(); break;
+                    case "find_file": FindWindow.Open(); break;
                 }
             }
             catch (Exception ex)

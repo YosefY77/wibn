@@ -203,6 +203,8 @@ namespace WinPlus
             _host = new Grid { FlowDirection = FlowDirection.LeftToRight, Background = Brushes.Transparent };
             _host.Children.Add(_card);
             Content = _host;
+            // Windows' blur behind the card, as behind the widgets, the taskbar and the island (if it's on).
+            Backdrop.For(this, () => new[] { Backdrop.Box(_card, 16) });
 
             // Right-click on an empty spot: its settings.
             _card.MouseRightButtonUp += (_, e) =>
@@ -263,6 +265,7 @@ namespace WinPlus
             UpdateLayout();
             ShowPlain();
             Reveal();
+            TaskbarHost.OnWibnStart(true);   // Wibn's taskbar shows with it, even over a maximized window
         }
 
         /// <summary>Next to Windows' taskbar on the screen the mouse is on, in the middle.</summary>
@@ -272,6 +275,9 @@ namespace WinPlus
             var screen = _screen ?? System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
             var whole = screen.Bounds;
             var free = screen.WorkingArea;
+            // Wibn's taskbars that don't keep their part of the screen still cover it: the menu goes above them.
+            var (barTop, barBottom) = TaskbarHost.UncountedEdges(whole);
+            free = System.Drawing.Rectangle.FromLTRB(free.Left, Math.Max(free.Top, whole.Top + barTop), free.Right, Math.Min(free.Bottom, whole.Bottom - barBottom));
             double sx = dpi.DpiScaleX, sy = dpi.DpiScaleY;
             double x = free.X / sx, y = free.Y / sy, w = free.Width / sx, h = free.Height / sy;
             double width = Math.Min(640, w - 24), height = Math.Min(720, h - 24);
@@ -306,6 +312,7 @@ namespace WinPlus
         {
             if (!_open && !IsVisible) return;
             _open = false;
+            TaskbarHost.OnWibnStart(false);
             _follow.Stop();
             ClosePower();
             _outside.Stop();
@@ -402,8 +409,12 @@ namespace WinPlus
             if (room < 100) room = Width - 8 - 28;
             _pinWidth = Math.Floor(room / Columns);
             _pins.ItemWidth = _pinWidth;
-            _pinScroll.MaxHeight = PinRows * 88;
+            _pinScroll.MaxHeight = PinRows * (PinHeight + 4);   // a tile and its margin
         }
+
+        // A pin: 10 above, the icon (34), 7, two lines of its name (2 × 16), 6 below. It was 84 high, so a name's
+        // second line had only 11 of its 16: cut across the middle, with no "…" (the box cut it, not the text).
+        private const double PinHeight = 92;
 
         private Border PinTile(StartMenu.App app)
         {
@@ -413,13 +424,14 @@ namespace WinPlus
             var name = new TextBlock
             {
                 Text = app.Name, FontSize = 12, Foreground = _fg, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
-                TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 32, Margin = new Thickness(0, 7, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = 16, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                MaxHeight = 32, Margin = new Thickness(0, 7, 0, 0),   // two lines at most, then "…"
             };
             var stack = new StackPanel();
             stack.Children.Add(image);
             stack.Children.Add(name);
             var tile = Hoverable(stack, new Thickness(4, 10, 4, 6), 10);
-            tile.Height = 84;
+            tile.Height = PinHeight;
             tile.Margin = new Thickness(2);
             tile.ToolTip = app.Name;
             Grow(tile, image);
@@ -741,12 +753,15 @@ namespace WinPlus
 
         // ---- Its look --------------------------------------------------------------------------------------
 
+        /// <summary>
+        /// The same look as the widgets, the taskbar and the island (the widgets page): matte black with its
+        /// see-through amount, or the color chosen there. Shared brushes, so a change there shows here at once.
+        /// </summary>
         private void ShowPlain()
         {
-            var back = UiLook.BackColor();
-            _card.Background = back is { } b ? new SolidColorBrush(Color.FromArgb(0xF0, b.Color.R, b.Color.G, b.Color.B)) : PlainBack;
+            _card.Background = WidgetTheme.Fill;
             _card.BorderBrush = PlainEdge;
-            SetLightBehind(back is { } l && UiLook.Lightness(l.Color) > 0.6);
+            SetLightBehind(!Glass.On && UiLook.Lightness(WidgetTheme.Color) > 0.6);
         }
 
         private void SetLightBehind(bool light)

@@ -313,22 +313,12 @@ namespace WinPlus
             if (_converting || _closing) { e.Effects = DragDropEffects.None; return; }
             if (_files == null)
             {
-                // Archive (Z) takes folders too; the other menus only files.
                 var files = (e.Data.GetData(DataFormats.FileDrop) as string[])
-                    ?.Where(p => File.Exists(p) || (_mode == MediaTools.Mode.Archive && Directory.Exists(p))).ToArray();
+                    ?.Where(File.Exists).ToArray();
                 if (files == null || files.Length == 0)
                 {
                     SetCenter(Lang.T("؟"), "");
                     CloseAnimated(900);
-                    return;
-                }
-                if (_mode == MediaTools.Mode.Archive)
-                {
-                    // All of them go into one archive.
-                    _files = files;
-                    SetCenter(files.Length == 1 ? Lang.T("ملف مضغوط") : Lang.F("{0} عناصر", files.Length), "");
-                    BuildSegments(MediaTools.OptionsFor(_mode, files[0]));
-                    OnDragOver(sender, e);
                     return;
                 }
                 if (_mode != MediaTools.Mode.Convert)
@@ -422,33 +412,8 @@ namespace WinPlus
             Application.Current.Dispatcher.BeginInvoke(new Action(() => _ = mode switch
             {
                 MediaTools.Mode.Convert => ConvertInBackground(files, kind, target),
-                MediaTools.Mode.Archive => ArchiveInBackground(files, target),
                 _ => ToolInBackground(mode, files, target),
             }));
-        }
-
-        /// <summary>Packs everything into one archive next to it. Only says something if it didn't work.</summary>
-        private static async Task ArchiveInBackground(string[] items, Converter.Target format)
-        {
-            try
-            {
-                string made;
-                try { made = await Archiver.CreateAsync(items, format.Ext); }
-                catch (Archiver.SevenZipMissingException)
-                {
-                    await Archiver.Download7zAsync(null, default);   // about 600 KB, only once
-                    made = await Archiver.CreateAsync(items, format.Ext);
-                }
-                FileUndo.RecordNew(made);   // Ctrl+Z removes it again
-            }
-            catch (Exception ex)
-            {
-                CrashLog.Write($"archive {items.Length} item(s) → {format.Label}", ex);
-                MessageBox.Show(ex is HttpRequestException
-                                    ? Lang.T("ملف 7Z يحتاج أداة 7-Zip الصغيرة وما قدرت أحمّلها. تأكد من النت.")
-                                    : Lang.T("ما زبط الضغط. التفاصيل في السجل."),
-                                "Wibn", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK, Lang.MsgOptions);
-            }
         }
 
         /// <summary>Resize / compress in the background. Only says something if it didn't work.</summary>

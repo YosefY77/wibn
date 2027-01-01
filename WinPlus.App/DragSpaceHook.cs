@@ -31,7 +31,6 @@ namespace WinPlus
         {
             MediaTools.Mode.Resize => "resize",
             MediaTools.Mode.Compress => "compress",
-            MediaTools.Mode.Archive => "archive",
             _ => "convert",
         };
 
@@ -39,7 +38,6 @@ namespace WinPlus
         {
             MediaTools.Mode.Resize => "ResizeKey",
             MediaTools.Mode.Compress => "CompressKey",
-            MediaTools.Mode.Archive => "ArchiveKey",
             _ => "SpaceConvert",
         };
 
@@ -59,9 +57,9 @@ namespace WinPlus
         }
 
         // Read by the keyboard hook (no registry access in there).
-        private static volatile bool _onConvert, _onResize, _onCompress, _onArchive, _undoArmed;
+        private static volatile bool _onConvert, _onResize, _onCompress, _undoArmed;
 
-        private static bool Wanted => _onConvert || _onResize || _onCompress || _onArchive || _undoArmed;
+        private static bool Wanted => _onConvert || _onResize || _onCompress || _undoArmed;
 
         /// <summary>There's a recent change to undo: Ctrl+Z in Explorer puts it back (FileUndo).</summary>
         public static bool UndoArmed
@@ -80,7 +78,6 @@ namespace WinPlus
             _onConvert = IsKeyOn(MediaTools.Mode.Convert);
             _onResize = IsKeyOn(MediaTools.Mode.Resize);
             _onCompress = IsKeyOn(MediaTools.Mode.Compress);
-            _onArchive = IsKeyOn(MediaTools.Mode.Archive);
             if (Wanted) Start(); else Stop();
         }
 
@@ -178,13 +175,12 @@ namespace WinPlus
                     return (IntPtr)1;  // so Explorer doesn't undo something else as well
                 }
 
-                // Space = convert, R = resize, C = compress, Z = archive (while dragging from Explorer).
+                // Space = convert, R = resize, C = compress (while dragging from Explorer).
                 MediaTools.Mode? mode = vk switch
                 {
                     0x20 => MediaTools.Mode.Convert,
                     0x52 => MediaTools.Mode.Resize,
                     0x43 => MediaTools.Mode.Compress,
-                    0x5A => MediaTools.Mode.Archive,
                     _ => null,
                 };
                 bool keyOn = mode switch
@@ -192,7 +188,6 @@ namespace WinPlus
                     MediaTools.Mode.Convert => _onConvert,
                     MediaTools.Mode.Resize => _onResize,
                     MediaTools.Mode.Compress => _onCompress,
-                    MediaTools.Mode.Archive => _onArchive,
                     _ => false,
                 };
                 if (mode != null && (_menuOpen || (keyOn && _dragging && _fromExplorer)))

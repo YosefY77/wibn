@@ -68,7 +68,7 @@ namespace WinPlus
                 Lang.T("الصق رابط يوتيوب وحدّد من وين يبدأ ووين ينتهي، ويتحمّل الجزء اللي تبيه بس"), 0));
 
             // ---- Settings (two columns)
-            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var grid = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
 
             var onBox = new CheckBox { Style = St("Switch"), IsChecked = VideoDownloader.Enabled };
             onBox.Click += (_, _) => { VideoDownloader.Enabled = onBox.IsChecked == true; UpdateKey(); };
@@ -135,7 +135,7 @@ namespace WinPlus
 
             // ---- Sites
             Children.Add(new TextBlock { Text = Lang.T("المواقع"), Style = St("Section"), FontSize = 18, Margin = new Thickness(2, 24, 0, 8) });
-            var sites = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var sites = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
             sites.Children.Add(Card(Lang.T("YouTube · Instagram · X (تويتر)"), Lang.T("المقاطع والصور والشورتس والريلز، وكل صور البوست لو فيه أكثر من صورة")));
             sites.Children.Add(Card("TikTok · Reddit · Facebook", Lang.T("وأي موقع ثاني تدعمه yt-dlp (أكثر من ألف موقع)")));
             sites.Children.Add(Card("Spotify", Lang.T("صوت سبوتيفاي مشفّر، فيدوّر على نفس الأغنية في يوتيوب ويحمّلها MP3. رابط أغنية وحدة بس")));

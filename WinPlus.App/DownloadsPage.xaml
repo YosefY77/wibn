@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:WinPlus">
     <StackPanel>
-        <UniformGrid Columns="2" Margin="-3,0">
+        <local:OptionGrid Columns="2" Margin="-3,0">
             <Border Style="{StaticResource Row}" Margin="3,0,3,6">
                 <DockPanel>
                     <CheckBox x:Name="AutoBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
@@ -29,7 +29,7 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
-        </UniformGrid>
+        </local:OptionGrid>
 
         <Border Style="{StaticResource Row}" Margin="0,0,0,6">
             <DockPanel>
@@ -55,7 +55,7 @@
                    FlowDirection="LeftToRight" HorizontalAlignment="Right"/>
 
         <!-- One row per category, built in code -->
-        <UniformGrid x:Name="CategoryGrid" Columns="2" Margin="-3,0"/>
+        <local:OptionGrid x:Name="CategoryGrid" Columns="2" Margin="-3,0"/>
 
         <TextBlock Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="2,8,0,0"
                    Text="{local:Tr 'الملفات اللي نوعها مو في القائمة تبقى مكانها، والمجلدات ما تنلمس. لو فيه ملف بنفس الاسم ينضاف له رقم بدل ما يتبدّل.'}"/>

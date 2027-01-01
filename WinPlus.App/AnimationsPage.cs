@@ -58,17 +58,19 @@ namespace WinPlus
             ms == 0 ? Lang.T("بدون") : Lang.F("{0} ث", (ms / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
 
         /// <summary>A row with a slider and its value; saves as it moves.</summary>
-        private static (Slider Slider, Border Row) SliderRow(string icon, string title, string desc, int min, int max, int value, Action<int> save, Func<int, string> show)
+        private static (PillSlider Slider, Border Row) SliderRow(string icon, string title, string desc, int min, int max, int value, Action<int> save, Func<int, string> show)
         {
-            var slider = new Slider
-            {
-                Minimum = min, Maximum = max, Value = value, Width = 240, VerticalAlignment = VerticalAlignment.Center,
-                IsMoveToPointEnabled = true, SmallChange = 10, LargeChange = 50, TickFrequency = 10, IsSnapToTickEnabled = true,
-            };
+            // The same slider as everywhere in Wibn, in steps of 10 between min and max.
+            double Pct(int v) => (v - min) * 100.0 / (max - min);
+            var slider = new PillSlider(Res<Brush>("Line"), Brushes.White, Brushes.White) { Width = 240, VerticalAlignment = VerticalAlignment.Center, Value = Pct(value) };
             var text = new TextBlock { Text = show(value), Style = Res<Style>("RowDesc"), MinWidth = 54, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            slider.ValueChanged += (_, _) =>
+            int shown = value;
+            slider.Moved += () =>
             {
-                int v = (int)slider.Value;
+                int v = (int)Math.Round((min + slider.Value * (max - min) / 100) / 10.0) * 10;
+                v = Math.Clamp(v, min, max);
+                if (v == shown) return;
+                shown = v;
                 text.Text = show(v);
                 save(v);
             };

@@ -1,10 +1,13 @@
 ﻿# What's new, one line per change (English). Lines starting with # are skipped.
-- Fixed: Apple emojis in Discord no longer briefly disappear and come back (flicker) in messages and reactions
-- Removed the window minimize animations (Mac-like); Windows' usual animation is always used
-- New: pressing X asks whether to close Wibn completely or keep it running in the background
-- Easier: one click on Wibn's icon next to the clock opens it, and its menu has "Open Wibn" and "Close Wibn"
-- Easier to use: the new Home page shows everything Wibn does as big tiles with one plain sentence each, and the side menu is sorted into clearer groups (Windows' look, Clean up the PC, Pictures and videos, Files, Tools)
-- Removed "Light Discord" (Dorion) from the Discord page
-- A nicer look: Home page tiles colored by group, and softer corners on options, buttons and the side menu
-- New: download a whole YouTube playlist: paste the playlist link into Ctrl+H (or a video link inside it and pick "Whole playlist"), and the videos are saved, numbered, in a folder named after the playlist
-- Removed the Taskbar, Widgets and Liquid Glass pages: they were causing problems, and we'll rebuild them, better. Windows' taskbar is back as it was, and the menus, the download window and the Start menu use a plain dark background
+- A whole new look: an elegant black window with its own title bar, and a simpler side menu in four groups (Look, PC, Files & media, Tools)
+- New: the floating island at the top of the screen: the player, sound, prayer times, downloads, clipboard, shelf, a quick note, weather, timer and alarm, and Discord notifications and calls
+- New: Wibn's taskbar in Windows or Mac style, and desktop widgets, in matte black with the transparency and blur you choose
+- New: the first time you open Wibn it asks what you want from it (gamer, looks, tools, cleaning) and turns on what fits. Ask again from "Customize features" in General settings
+- The Home page shows how your PC is doing (disk, RAM, Recycle Bin, last clean-up) and the tools you use most
+- Simpler: "Clean up" puts temp files and the Recycle Bin on one page, and "Storage" and "File tool" are pages with tabs
+- "Find a file" is now a quick window, from Home or a shortcut you set in Keyboard shortcuts
+- Wibn's taskbar and Start menu take the apps you pinned in Windows
+- Pick the app's color from a color wheel in General settings
+- Saving your settings to a file leaves out your personal things (wallpapers, appointments, city)
+- Removed "ZIP file", and the "App volumes" page (sound is in the island and the widget)
+- Discord add-ons update with one click on "Update" in the Discord page

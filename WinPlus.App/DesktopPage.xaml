@@ -5,7 +5,7 @@
     <StackPanel>
         <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'مربع التحديد'}" Margin="2,8,0,8" FontSize="18"/>
 
-        <UniformGrid Columns="2" Margin="-3,0">
+        <local:OptionGrid Columns="2" Margin="-3,0">
         <Border Style="{StaticResource Row}" Margin="3,0,3,6">
             <DockPanel>
                 <CheckBox x:Name="EnabledBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
@@ -32,7 +32,7 @@
             </DockPanel>
         </Border>
 
-        </UniformGrid>
+        </local:OptionGrid>
 
         <!-- Picker on one side, preview and reset on the other -->
         <Border Style="{StaticResource Row}" Padding="20">

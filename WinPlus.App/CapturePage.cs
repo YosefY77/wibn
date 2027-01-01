@@ -73,7 +73,7 @@ namespace WinPlus
 
             // ---- Video
             Children.Add(Section(Lang.T("الفيديو"), 24));
-            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+            var grid = new OptionGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
 
             var length = Minutes(ScreenCapture.RecordChoices, ScreenCapture.RecordMinutes);
             length.SelectionChanged += (_, _) => ScreenCapture.RecordMinutes = (int)((ComboBoxItem)length.SelectedItem).Tag;

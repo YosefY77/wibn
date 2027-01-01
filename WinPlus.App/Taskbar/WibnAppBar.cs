@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -67,7 +68,11 @@ namespace WinPlus
             Width = 10; Height = 10;
 
             SourceInitialized += OnSourceInitialized;
-            DpiChanged += (_, _) => { _lastSet = default; _lastWindow = default; Place(); };
+            // Only the window's own scale changing (it moved to another screen). WPF raises this event on an
+            // Image too, while it's being measured, and it bubbles up to the window: answering that one
+            // re-laid out the taskbar in the middle of a layout pass, and WPF ends the app at once for that
+            // ("Unknown Hard Error", FailFast in PropagateResumeLayout: the crashes after start).
+            DpiChanged += (_, e) => { if (e.Source != this) return; _lastSet = default; _lastWindow = default; Place(); };
             Closed += (_, _) => Unregister();
         }
 
@@ -106,6 +111,39 @@ namespace WinPlus
 
         public bool Reserving => _registered;
 
+        private static readonly Brush Catcher = Frozen(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)));
+        private static Brush Frozen(Brush b) { b.Freeze(); return b; }
+
+        /// <summary>
+        /// The whole window takes the mouse, its see-through parts too (a 1-alpha background instead of a
+        /// clear one). For a bar brought up from the screen's edge: otherwise the mouse, still at the edge,
+        /// is over a see-through part of it (the space under a Mac-style dock, or the bar while it slides
+        /// in), "leaves" the bar at once, and the bar goes down again: up and down, over and over.
+        /// </summary>
+        public bool CatchMouse
+        {
+            get => _catch;
+            set { _catch = value; ApplyCatch(value); }
+        }
+        private bool _catch;
+
+        /// <summary>Which parts take the mouse while brought up: the whole window here; a bar with gaps (the
+        /// separate clock) only its parts, so the mouse over a gap is over nothing.</summary>
+        protected virtual void ApplyCatch(bool on) => Background = on ? Catcher : Brushes.Transparent;
+
+        protected static Brush CatchBrush => Catcher;
+
+        /// <summary>
+        /// Where along the window the bar really is (DIP, from the window's left), for the edge that brings
+        /// it up: only these parts, not the empty space between them.
+        /// </summary>
+        public virtual List<(double from, double to)> Spans() => new() { (0, ActualWidth) };
+
+        /// <summary>The window on the screen (pixels), or null before it's made.</summary>
+        public RECT? ScreenRect() => Hwnd != IntPtr.Zero && GetWindowRect(Hwnd, out var r) ? r : null;
+
+        public double PixelsPerDip => Scale;
+
         private void ApplyState() => ApplyState(animate: true);
 
         private void ApplyState(bool animate)
@@ -143,7 +181,7 @@ namespace WinPlus
         private int _slideVersion;
         private TranslateTransform? _slide;
 
-        private TranslateTransform Slide
+        protected TranslateTransform Slide
         {
             get
             {

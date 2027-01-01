@@ -1,0 +1,610 @@
+﻿<Window x:Class="WinPlus.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:WinPlus"
+        Title="Wibn" Icon="app.ico" Width="1080" Height="760" MinWidth="880" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        FlowDirection="{x:Static local:TrExtension.Flow}" FontFamily="Segoe UI" FontSize="14"
+        Background="{StaticResource Bg}">
+
+    <!-- Laid out left-to-right so the menu sits on the left like PowerToys;
+         each side is right-to-left inside for Arabic text. -->
+    <Grid FlowDirection="LeftToRight">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="270"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- ================= Sidebar ================= -->
+        <Border Background="{StaticResource Sidebar}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+            <DockPanel FlowDirection="{x:Static local:TrExtension.Flow}" Margin="8,14,8,10">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,0,12,10">
+                    <Image Source="logo.png" Width="34" Height="34" Margin="0,0,10,0"
+                           RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Wibn" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Text="My Windows is better now" FontSize="10.5" Foreground="{StaticResource Muted}"
+                                   FlowDirection="LeftToRight" HorizontalAlignment="Left" Margin="0,1,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Search the settings (see MainWindow.Search.cs) -->
+                <Border x:Name="SettingsSearchBorder" DockPanel.Dock="Top" CornerRadius="6" Background="#1E1F22" BorderBrush="#3F4147"
+                        BorderThickness="1" Margin="6,0,6,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                        <TextBlock x:Name="SettingsSearchHint" Grid.Column="1" Text="{local:Tr 'ابحث في الإعدادات…'}" FontSize="12.5"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="9,0" IsHitTestVisible="False"/>
+                        <TextBox x:Name="SettingsSearch" Grid.Column="1" Background="Transparent" BorderThickness="0" FontSize="12.5"
+                                 Foreground="{StaticResource Fg}" CaretBrush="{StaticResource Fg}" Padding="5,6"
+                                 VerticalContentAlignment="Center"/>
+                        <Button x:Name="SettingsSearchClear" Grid.Column="2" Style="{StaticResource FlatButton}" Content="&#xE711;"
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Padding="7,3" Margin="2"
+                                ToolTip="{local:Tr 'مسح البحث'}" Visibility="Collapsed"/>
+                    </Grid>
+                </Border>
+
+                <!-- Home: the big tiles, the first page -->
+                <RadioButton x:Name="NavHome" DockPanel.Dock="Top" Style="{StaticResource SideItem}" Tag="&#xE80F;"
+                             Content="{local:Tr 'الصفحة الرئيسية'}" CommandParameter="home" IsChecked="True" Checked="OnNavChanged"
+                             FontWeight="SemiBold" Margin="0,0,0,4"/>
+
+                <!-- Bottom -->
+                <StackPanel DockPanel.Dock="Bottom">
+                    <Border Height="1" Background="{StaticResource Line}" Margin="4,6,4,6"/>
+                    <RadioButton x:Name="NavGeneral" Style="{StaticResource SideItem}" Tag="&#xE713;"
+                                 Content="{local:Tr 'الإعدادات العامة'}" CommandParameter="general" Checked="OnNavChanged"/>
+                </StackPanel>
+
+                <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" Background="Transparent">
+                    <StackPanel x:Name="SideList">
+                        <TextBlock Style="{StaticResource SideGroup}" Tag="ui" Text="{local:Tr 'شكل ويندوز'}"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7F4;"
+                                     Content="{local:Tr 'سطح المكتب'}" CommandParameter="desktop" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE782;"
+                                     Content="{local:Tr 'قائمة ابدأ'}" CommandParameter="startmenu" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE90C;"
+                                     Content="{local:Tr 'التاسك بار'}" CommandParameter="wibnbar" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8A9;"
+                                     Content="{local:Tr 'الويدجتس'}" CommandParameter="deskwidgets" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8B9;"
+                                     Content="{local:Tr 'الخلفيات'}" CommandParameter="wallpapers" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE945;"
+                                     Content="{local:Tr 'الحركات'}" CommandParameter="anim" Checked="OnNavChanged"/>
+
+                        <TextBlock Style="{StaticResource SideGroup}" Tag="clean" Text="{local:Tr 'تنظيف الجهاز'}"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE81C;"
+                                     Content="{local:Tr 'الملفات المؤقتة'}" CommandParameter="temp" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8B7;"
+                                     Content="{local:Tr 'أكبر الملفات'}" CommandParameter="big" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8C8;"
+                                     Content="{local:Tr 'الملفات المكررة'}" CommandParameter="dup" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE74D;"
+                                     Content="{local:Tr 'سلة المهملات'}" CommandParameter="bin" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE964;"
+                                     Content="{local:Tr 'استهلاك الرام'}" CommandParameter="ram" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7E8;"
+                                     Content="{local:Tr 'برامج بدء التشغيل'}" CommandParameter="startup" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE71D;"
+                                     Content="{local:Tr 'حذف البرامج'}" CommandParameter="uninstall" Checked="OnNavChanged"/>
+
+                        <TextBlock Style="{StaticResource SideGroup}" Tag="media" Text="{local:Tr 'الصور والمقاطع'}"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE714;"
+                                     Content="{local:Tr 'تحميل المقاطع'}" CommandParameter="video" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE722;"
+                                     Content="{local:Tr 'تصوير الشاشة'}" CommandParameter="capture" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8AB;"
+                                     Content="{local:Tr 'تحويل الصيغ'}" CommandParameter="convert" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE740;"
+                                     Content="{local:Tr 'تغيير الأبعاد'}" CommandParameter="resize" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE73F;"
+                                     Content="{local:Tr 'ضغط الملفات'}" CommandParameter="compress" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE70F;"
+                                     Content="{local:Tr 'معدّل المقاطع'}" CommandParameter="videoedit" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8D6;"
+                                     Content="{local:Tr 'صورة على صوت'}" CommandParameter="audiovideo" Checked="OnNavChanged"/>
+
+                        <TextBlock Style="{StaticResource SideGroup}" Tag="files" Text="{local:Tr 'الملفات'}"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE721;"
+                                     Content="{local:Tr 'ابحث عن ملف'}" CommandParameter="find" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE72E;"
+                                     Content="{local:Tr 'قفل الملفات'}" CommandParameter="lock" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE896;"
+                                     Content="{local:Tr 'ترتيب التحميلات'}" CommandParameter="downloads" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7B8;"
+                                     Content="{local:Tr 'ملف مضغوط'}" CommandParameter="archive" Checked="OnNavChanged"/>
+
+                        <TextBlock Style="{StaticResource SideGroup}" Tag="tools" Text="{local:Tr 'أدوات'}"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE765;"
+                                     Content="{local:Tr 'اختصارات الكيبورد'}" CommandParameter="hotkeys" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE767;"
+                                     Content="{local:Tr 'أصوات البرامج'}" CommandParameter="volume" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7FC;"
+                                     Content="{local:Tr 'وضع الألعاب'}" CommandParameter="game" Checked="OnNavChanged"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE7F8;"
+                                     Content="{local:Tr 'مواصفات الجهاز'}" CommandParameter="specs" Checked="OnNavChanged"/>
+
+                        <TextBlock Style="{StaticResource SideGroup}" Tag="discord" Text="Discord"/>
+                        <RadioButton Style="{StaticResource SideItem}" Tag="&#xE8BD;"
+                                     Content="{local:Tr 'إضافات ديسكورد'}" CommandParameter="discord" Checked="OnNavChanged"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- ================= Pages ================= -->
+        <Grid x:Name="PagesGrid" Grid.Column="1" FlowDirection="{x:Static local:TrExtension.Flow}" Background="Transparent">
+
+            <!-- Home: big tiles for everything, the first page (see HomePage.cs) -->
+            <ScrollViewer x:Name="PageHome" VerticalScrollBarVisibility="Auto">
+                <ContentControl x:Name="HomeHost" Margin="40,28,40,28" MaxWidth="1100"/>
+            </ScrollViewer>
+
+            <!-- Biggest files (built when opened) -->
+            <DockPanel x:Name="PageBig" Margin="40,28,40,24" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'أكبر الملفات'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}"
+                               Text="{local:Tr 'يدور على أكبر 200 ملف في القرص، وتقدر ترسل اللي ما تبيه لسلة المهملات. ملفات ويندوز والنظام ما تطلع.'}"/>
+                </StackPanel>
+                <ContentControl x:Name="BigHost"/>
+            </DockPanel>
+
+            <!-- Find a file (built when opened) -->
+            <DockPanel x:Name="PageFind" Margin="40,28,40,24" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'ابحث عن ملف'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}"
+                               Text="{local:Tr 'اكتب اسم الملف أو المجلد أو جزء منه، ويدور عليه في كل القرص. تقدر تستخدم * مثل *.pdf'}"/>
+                </StackPanel>
+                <ContentControl x:Name="FindHost"/>
+            </DockPanel>
+
+            <!-- Temp files (built when opened) -->
+            <DockPanel x:Name="PageTemp" Margin="40,28,40,24" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'الملفات المؤقتة'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}"
+                               Text="{local:Tr 'ملفات مؤقتة وكاش يرجع ويندوز والبرامج يسوونها من جديد، فحذفها آمن. اقفل المتصفحات قبل عشان ينحذف كاشها.'}"/>
+                </StackPanel>
+                <ContentControl x:Name="TempHost"/>
+            </DockPanel>
+
+            <!-- Duplicates (built when opened) -->
+            <DockPanel x:Name="PageDup" Margin="40,28,40,24" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'الملفات المكررة'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}"
+                               Text="{local:Tr 'يقارن محتوى الملفات نفسه (مو بس الاسم)، فاللي يطلع نسخ متطابقة 100%.'}"/>
+                </StackPanel>
+                <ContentControl x:Name="DupHost"/>
+            </DockPanel>
+
+            <!-- Recycle bin (built when opened) -->
+            <DockPanel x:Name="PageBin" Margin="40,28,40,24" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'سلة المهملات'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'كل اللي تحذفه من البرنامج يروح هنا أول، وتقدر ترجعه من سلة المهملات حقت ويندوز.'}"/>
+                </StackPanel>
+                <ContentControl x:Name="BinHost" VerticalAlignment="Top"/>
+            </DockPanel>
+
+            <!-- Desktop (built when opened) -->
+            <ScrollViewer x:Name="PageDesktop" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'سطح المكتب'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'شكل سطح المكتب ومستكشف الملفات ومؤشر الماوس.'}"/>
+                    <ContentControl x:Name="DesktopHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- RAM usage (built when opened, refreshes only while shown) -->
+            <DockPanel x:Name="PageRam" Margin="40,28,40,24" MaxWidth="980" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'استهلاك الرام'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'وش البرامج اللي ماخذة أكثر رام في جهازك الحين.'}"/>
+                </StackPanel>
+                <ContentControl x:Name="RamHost"/>
+            </DockPanel>
+
+            <!-- File lock (built when opened) -->
+            <ScrollViewer x:Name="PageLock" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'قفل الملفات'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'اقفل أي ملف بكلمة سر، ومحد يقدر يفتحه إلا فيها.'}"/>
+                    <ContentControl x:Name="LockHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Startup apps (built when opened) -->
+            <DockPanel x:Name="PageStartup" Margin="40,28,40,24" MaxWidth="980" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'برامج بدء التشغيل'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'البرامج اللي تشتغل لحالها مع تشغيل الجهاز. طفّي اللي ما تحتاجه عشان يقلع أسرع.'}"/>
+                </StackPanel>
+                <ContentControl x:Name="StartupHost"/>
+            </DockPanel>
+
+            <!-- Downloads sorting (built when opened) -->
+            <ScrollViewer x:Name="PageDownloads" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'ترتيب التحميلات'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'الملفات اللي تنزل تتوزع على مجلدات حسب نوعها داخل التحميلات.'}"/>
+                    <ContentControl x:Name="DownloadsHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Format conversion (built when opened) -->
+            <ScrollViewer x:Name="PageConvert" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'تحويل الصيغ'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'حوّل الصور والمقاطع والصوت لأي صيغة من نفس النوع بسحبة.'}"/>
+                    <ContentControl x:Name="ConvertHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Resize (R) / compress (C) menus (built when opened) -->
+            <ScrollViewer x:Name="PageResize" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'تغيير الأبعاد'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'كبّر أو صغّر الصور والمقاطع بسحبة وحرف.'}"/>
+                    <ContentControl x:Name="ResizeHost"/>
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="PageCompress" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'ضغط الملفات'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'صغّر حجم الصور والمقاطع والصوت بدون ما تخرب جودتها.'}"/>
+                    <ContentControl x:Name="CompressHost"/>
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="PageArchive" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'ملف مضغوط'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'حط ملفاتك ومجلداتك في ملف ZIP أو 7Z أو RAR بسحبة وحرف.'}"/>
+                    <ContentControl x:Name="ArchiveHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Wibn's Start menu (built when opened) -->
+            <ScrollViewer x:Name="PageStartMenu" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'قائمة ابدأ'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'قائمة ابدأ خاصة بـWibn: تكتب وتطلع لك البرامج، المثبتة فوق، وكل البرامج من الألف للياء.'}"/>
+                    <ContentControl x:Name="StartMenuHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Desktop widgets (built when opened) -->
+            <ScrollViewer x:Name="PageWidgets" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'الويدجتس'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'ويدجتس على سطح المكتب تتكبر وتتصغر على شبكة، وكل وحدة تغيّر محتواها على حسب حجمها.'}"/>
+                    <ContentControl x:Name="WidgetsHostPage"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Wibn's taskbar (built when opened) -->
+            <ScrollViewer x:Name="PageTaskbar" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'التاسك بار'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'تاسك بار خاص بـWibn بشكل ويندوز أو الماك. كل جزء فيه تقدر تشغله أو تطفيه لحاله.'}"/>
+                    <ContentControl x:Name="TaskbarHostPage"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Uninstall programs (built when opened) -->
+            <ScrollViewer x:Name="PageUninstall" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'حذف البرامج'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'احذف أي برنامج مثبت، حتى البرامج اللي ويندوز يحطها وما تنحذف مثل إيدج.'}"/>
+                    <ContentControl x:Name="UninstallHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Discord add-ons (built when opened) -->
+            <ScrollViewer x:Name="PageDiscord" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'إضافات ديسكورد'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'إضافات لبرنامج ديسكورد، تضيفها بضغطة زر وتشيلها بضغطة.'}"/>
+                    <ContentControl x:Name="DiscordHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Picture on audio → MP4 (built when opened) -->
+            <ScrollViewer x:Name="PageAudioVideo" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'صورة على صوت'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'حط صورة على ملف MP3 ويصير مقطع MP4 تقدر تنشره في يوتيوب أو ترسله.'}"/>
+                    <ContentControl x:Name="AudioVideoHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Video editor (built when opened) -->
+            <ScrollViewer x:Name="PageVideoEdit" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'معدّل المقاطع'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'قص مقطعك، شيل صوته أو ضيف صوت فوقه، وحط عليه صور وكتابة واحجب منه أجزاء.'}"/>
+                    <ContentControl x:Name="VideoEditHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Video download (built when opened) -->
+            <ScrollViewer x:Name="PageVideo" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'تحميل المقاطع'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'حمّل أي مقطع أو أغنية من رابطها، بدون مواقع ولا إعلانات.'}"/>
+                    <ContentControl x:Name="VideoHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Screen capture (built when opened) -->
+            <ScrollViewer x:Name="PageCapture" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'تصوير الشاشة'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'صوّر مكان تحدده أو الشاشة كاملة، سجّل فيديو، أو احفظ آخر دقيقة صارت.'}"/>
+                    <ContentControl x:Name="CaptureHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Volume mixer (built when opened) -->
+            <ScrollViewer x:Name="PageVolume" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'أصوات البرامج'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'علّي أو خفّض صوت كل برنامج مفتوح لحاله، أو اكتمه.'}"/>
+                    <ContentControl x:Name="VolumeHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Game mode (built when opened) -->
+            <ScrollViewer x:Name="PageGame" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'وضع الألعاب'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'خل المعالج كله للعبة: يوقف اللي يشتغل في الخلفية وأنت تلعب، ويرجّعه بعدها.'}"/>
+                    <ContentControl x:Name="GameHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- The PC's specs (built when opened) -->
+            <ScrollViewer x:Name="PageSpecs" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'مواصفات الجهاز'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'كل شي عن جهازك في مكان واحد. تقدر تنسخها كلها وترسلها لأحد.'}"/>
+                    <ContentControl x:Name="SpecsHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Animations (built when opened) -->
+            <ScrollViewer x:Name="PageAnim" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'الحركات'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'تحكم بسرعة فتح قائمة ابدأ وحركتها.'}"/>
+                    <ContentControl x:Name="AnimHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Wallpapers (built when opened) -->
+            <ScrollViewer x:Name="PageWallpapers" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,24" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'الخلفيات'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}" Text="{local:Tr 'حط خلفياتك (صور ومقاطع متحركة) وبدّل بينها باختصار يفتحها بنص الشاشة.'}"/>
+                    <ContentControl x:Name="WallpapersHost"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Shortcuts (built when opened) -->
+            <DockPanel x:Name="PageHotkeys" Margin="40,28,40,24" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'اختصارات الكيبورد'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}"
+                               Text="{local:Tr 'اختصاراتك الخاصة تشتغل في أي مكان، حتى لو البرنامج مخفي جنب الساعة.'}"/>
+                </StackPanel>
+                <ContentControl x:Name="HotkeysHost"/>
+            </DockPanel>
+
+            <!-- General -->
+            <ScrollViewer x:Name="PageGeneral" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="40,28,40,28" MaxWidth="980">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{local:Tr 'الإعدادات العامة'}"/>
+                    <TextBlock Style="{StaticResource PageDesc}"
+                               Text="{local:Tr 'تبي تقفل البرنامج؟ اضغط X فوق النافذة واختر &quot;سكّر Wibn&quot;.'}"/>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <ComboBox x:Name="CloseButtonBox" DockPanel.Dock="Right" Width="210" VerticalAlignment="Center"
+                                      SelectionChanged="OnCloseButtonChanged">
+                                <ComboBoxItem Content="{local:Tr 'يسألني كل مرة'}"/>
+                                <ComboBoxItem Content="{local:Tr 'يخليه شغال بالخلفية'}"/>
+                                <ComboBoxItem Content="{local:Tr 'يسكّر Wibn'}"/>
+                            </ComboBox>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE711;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'زر الإغلاق (X)'}"/>
+                                <TextBlock Style="{StaticResource RowDesc}" Text="{local:Tr 'وش يصير لما تضغط X فوق نافذة Wibn'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <CheckBox x:Name="StartupBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                      Checked="OnStartupChanged" Unchecked="OnStartupChanged"/>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7E8;"/>
+                            <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'يشتغل مع بداية ويندوز'}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <ComboBox x:Name="LanguageBox" DockPanel.Dock="Right" Width="150" VerticalAlignment="Center"
+                                      SelectionChanged="OnLanguageChanged">
+                                <ComboBoxItem Content="{local:Tr 'العربية'}"/>
+                                <ComboBoxItem Content="English"/>
+                            </ComboBox>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE774;"/>
+                            <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'اللغة / Language'}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <ContentControl x:Name="AccentHost" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE790;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'لون البرنامج'}"/>
+                                <TextBlock Style="{StaticResource RowDesc}" Text="{local:Tr 'أبيض، أو اضغط الدائرة واختر أي لون من العجلة: يتغير في البرنامج والجزيرة والويدجتس والتاسك بار'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <CheckBox x:Name="WindowPinBox" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                      Checked="OnWindowPinChanged" Unchecked="OnWindowPinChanged"/>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE718;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'خيار التثبيت في قائمة النافذة'}"/>
+                                <TextBlock Style="{StaticResource RowDesc}" Text="{local:Tr 'كليك يمين على شريط عنوان أي نافذة وتلقى فيه &quot;Pin on top&quot;: تختاره وتصير النافذة فوق كل النوافذ، وتختاره مرة ثانية وترجع عادية'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="DateKeyClear" Style="{StaticResource FlatButton}" Padding="10,5,10,5" Margin="0,0,8,0" VerticalAlignment="Center"
+                                        ToolTip="{local:Tr 'إزالة الاختصار'}" Click="OnDateKeyClear">
+                                    <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"/>
+                                </Button>
+                                <Button x:Name="DateKeyButton" Style="{StaticResource FlatButton}" Padding="14,5,14,5" MinWidth="110" Margin="0"
+                                        VerticalAlignment="Center" Click="OnDateKeyPick"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE787;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'تحويل التاريخ هجري وميلادي'}"/>
+                                <TextBlock x:Name="DateKeyDesc" Style="{StaticResource RowDesc}" Text="{local:Tr 'حدد تاريخ بأي برنامج (مثل 15/9 أو 15/9/1447) أو حط الماوس عليه، واضغط الاختصار ويطلع لك بالهجري أو الميلادي. رقمين يعني اليوم والشهر، وثلاثة فيها السنة'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource FlatButton}" Content="{local:Tr 'احفظ في ملف'}" Click="OnExportSettings" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <Button Style="{StaticResource FlatButton}" Content="{local:Tr 'جيب من ملف'}" Click="OnImportSettings" VerticalAlignment="Center" Margin="0"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'إعدادات البرنامج'}"/>
+                                <TextBlock Style="{StaticResource RowDesc}" Text="{local:Tr 'كل إعداداتك في ملف صغير، ترجعها منه أو تنقلها لجهاز ثاني'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="{local:Tr 'إعادة تعيين'}"
+                                    Click="OnResetSettings" VerticalAlignment="Center" Margin="0"/>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE777;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'إعادة تعيين الإعدادات'}"/>
+                                <TextBlock Style="{StaticResource RowDesc}" Text="{local:Tr 'رجّع كل خيارات Wibn مثل أول ما ثبّته. قوائمك (الاختصارات، الخلفيات، المثبّتة، الملفات المقفلة) واللغة والميزات تبقى، وإعداداتك الحالية تنحفظ احتياط'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'التحديثات'}"/>
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <Button x:Name="CheckUpdateButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}"
+                                    Content="{local:Tr 'تحقق الحين'}" Click="OnCheckUpdate" VerticalAlignment="Center" Margin="0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}"
+                                    Content="{local:Tr 'ما الجديد'}" Click="OnWhatsNew" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE895;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="VersionText" Style="{StaticResource RowTitle}"/>
+                                <TextBlock x:Name="UpdateText" Style="{StaticResource RowDesc}"
+                                           Text="{local:Tr 'يتحقق لحاله من GitHub ويعلمك لو نزلت نسخة جديدة'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <TextBlock x:Name="SuggestionSection" Style="{StaticResource Section}" Text="{local:Tr 'صندوق الاقتراحات'}"/>
+                    <Border x:Name="SuggestionRow" Style="{StaticResource Row}">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE82F;"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'عندك فكرة أو مشكلة؟'}"/>
+                                    <TextBlock Style="{StaticResource RowDesc}" TextWrapping="Wrap" Text="{local:Tr 'اكتب اقتراحك أو شكواك ويوصل للمطوّر بس. ما ينرسل معه اسمك ولا أي شي عن جهازك، بس رقم نسخة Wibn واللغة'}"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <ComboBox x:Name="SuggestionKind" Width="170" HorizontalAlignment="Left" Margin="0,12,0,0" SelectedIndex="0">
+                                <ComboBoxItem Content="{local:Tr 'اقتراح'}"/>
+                                <ComboBoxItem Content="{local:Tr 'شكوى'}"/>
+                                <ComboBoxItem Content="{local:Tr 'مشكلة في البرنامج'}"/>
+                            </ComboBox>
+                            <Border CornerRadius="6" Background="#1E1F22" BorderBrush="#3F4147" BorderThickness="1" Margin="0,10,0,0">
+                                <TextBox x:Name="SuggestionBox" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Fg}"
+                                         CaretBrush="{StaticResource Fg}" Padding="8,6" MinHeight="80" MaxHeight="200"
+                                         TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" MaxLength="1500"/>
+                            </Border>
+                            <DockPanel Margin="0,10,0,0">
+                                <Button x:Name="SuggestionSend" DockPanel.Dock="Left" Style="{StaticResource AccentButton}"
+                                        Content="{local:Tr 'أرسل'}" Click="OnSendSuggestion" Margin="0"/>
+                                <TextBlock x:Name="SuggestionStatus" Style="{StaticResource RowDesc}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0"
+                                           Text="{local:Tr 'لا تكتب فيها كلمات سر أو معلومات خاصة'}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'ادعم Wibn'}"/>
+                    <Border Style="{StaticResource Row}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" VerticalAlignment="Center"
+                                    Content="Buy me a coffee ☕" FlowDirection="LeftToRight" Click="OnSupport" Margin="12,0,0,0"/>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB51;"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="{local:Tr 'يعجبك Wibn؟'}"/>
+                                <TextBlock Style="{StaticResource RowDesc}" TextWrapping="Wrap" Text="{local:Tr 'Wibn مجاني. لو حاب تدعم المطوّر وتساعده يكمل، تقدر تتبرع عن طريق PayPal'}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource Section}" Text="{local:Tr 'المزايا'}"/>
+                    <TextBlock Foreground="{StaticResource Muted}" FontSize="12" Margin="2,0,0,8" TextWrapping="Wrap"
+                               Text="{local:Tr 'اختر المزايا اللي تبيها. المطفية تختفي من القائمة وما تشتغل بالخلفية، واللي تحتاج تحميل إضافي ما تتحمّل إلا لما تشغّلها.'}"/>
+                    <UniformGrid x:Name="FeatureGrid" Columns="2" Margin="-3,0"/>
+
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- New version available (bottom of the window) -->
+            <Border x:Name="UpdateBar" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="24"
+                    Background="#2B2D31" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="10"
+                    Padding="18,12" Visibility="Collapsed">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.4"/>
+                </Border.Effect>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                        <Button x:Name="UpdateNowButton" Style="{StaticResource AccentButton}" Content="{local:Tr 'تحديث'}" Click="OnUpdateNow"/>
+                        <Button x:Name="IgnoreUpdateButton" Style="{StaticResource FlatButton}" Content="{local:Tr 'تجاهل'}" Click="OnIgnoreUpdate" Margin="8,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18"
+                               Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="UpdateTitle" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="UpdateSub" Foreground="{StaticResource Muted}" FontSize="12"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
