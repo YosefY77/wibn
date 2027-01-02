@@ -161,12 +161,20 @@ namespace WinPlus
             Save();
         }
 
-        /// <summary>Can this widget go on these cells (inside the grid, over no other widget)?</summary>
-        public static bool CanPlace(WidgetWindow? self, int col, int row, int w, int h)
+        /// <summary>The grid of the screen a point is on (pixels), or the nearest screen's.</summary>
+        public static WidgetGrid? GridAt(int x, int y)
         {
-            var grid = self != null ? GridFor(self.Data.Screen) : null;
+            IntPtr monitor = TaskbarNative.MonitorFromPoint(new TaskbarNative.POINT { X = x, Y = y }, 2 /* NEAREST */);
+            return _grids.Values.FirstOrDefault(g => g.Monitor == monitor);
+        }
+
+        /// <summary>Can this widget go on these cells (inside the grid, over no other widget)? On its own screen's
+        /// grid, or on another screen's (dragged there).</summary>
+        public static bool CanPlace(WidgetWindow? self, int col, int row, int w, int h, WidgetGrid? on = null)
+        {
+            var grid = on ?? (self != null ? GridFor(self.Data.Screen) : null);
             if (grid != null && (col < 0 || row < 0 || col + w > grid.Columns || row + h > grid.Rows)) return false;
-            string screen = self?.Data.Screen ?? "";
+            string screen = on?.Device ?? self?.Data.Screen ?? "";
             return !_data.Any(d => d != self?.Data && d.Screen == screen && col < d.Col + d.W && d.Col < col + w && row < d.Row + d.H && d.Row < row + h);
         }
 

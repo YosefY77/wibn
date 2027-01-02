@@ -184,7 +184,7 @@ namespace WinPlus
     internal sealed class IslandWindow : Window
     {
         private const double ExpandedW = 370, MaxH = 520, SmallH = 34, Room = 30;
-        private const double SmallMaxW = 640;   // small, with a voice room, a song and the prayer side by side   // Room: around it, for the curves at the top
+        private const double SmallMaxW = 700;   // small, with a voice room, a song and the prayer side by side   // Room: around it, for the curves at the top
         private readonly IslandShape _shape = new();
         private readonly Grid _content = new();
         private readonly ContentControl _small = new(), _big = new();
@@ -263,8 +263,16 @@ namespace WinPlus
             MouseLeave += (_, _) => { if (_notice != null && !_replying && !_watching) { _noticeTimer.Stop(); _noticeTimer.Start(); } };
             MouseLeftButtonUp += (_, e) => { if (!_open && _notice == null && _alarm == null && _call == null) { e.Handled = true; Open(); } };
             // The mouse on the small island: it grows longer and shows everything going on; off it, back as it was.
-            MouseEnter += (_, _) => { if (!_showAll && !_open && _notice == null && _alarm == null && _call == null) { _showAll = true; ShowAllChanged(); } };
+            MouseEnter += (_, _) =>
+            {
+                if (_showAll || _open || _notice != null || _alarm != null || _call != null) return;
+                _showAll = true;
+                _ = IslandWeather.RefreshAsync(SmallCity);   // (asks only if it's older than 30 minutes)
+                ShowAllChanged();
+            };
             MouseLeave += (_, _) => { if (_showAll) { _showAll = false; ShowAllChanged(); } };
+            IslandWeather.Changed += OnWeatherForSmall;
+            Closed += (_, _) => IslandWeather.Changed -= OnWeatherForSmall;
             // Pressed while it's over the windows with a Start menu: Windows closes the Start menu as the button goes
             // down, and the island went back under the windows right then, so the button's release went to the window
             // under it and the island never opened. While it's pressed it stays where it is; released, it opens (and
@@ -436,8 +444,22 @@ namespace WinPlus
                 var cls = new System.Text.StringBuilder(32);
                 GetClassName(h, cls, cls.Capacity);
                 if (cls.ToString() is "Progman" or "WorkerW") return true;   // the desktop itself
+                // Only a window you'd see over it: an app's window. Not the see-through ones that are "visible" and
+                // show nothing there: overlays that clicks go through (games', Discord's, the graphics card's…),
+                // helper windows (tool windows, a tooltip's, a shell's own parts). With those counted, on the bare
+                // desktop the island looked covered: pressing Windows, it faded out and in while in plain sight.
+                long ex = GetWindowLongPtr(h, -20 /* GWL_EXSTYLE */).ToInt64();
+                if ((ex & 0x20 /* TRANSPARENT */) != 0) return true;
+                if ((ex & 0x80 /* TOOLWINDOW */) != 0 && (ex & 0x40000 /* APPWINDOW */) == 0) return true;
+                if ((ex & 0x80000 /* LAYERED */) != 0 && GetLayeredWindowAttributes(h, out uint key, out byte alpha, out uint how) && (how & 0x2 /* LWA_ALPHA */) != 0 && alpha == 0) return true;
                 if (!GetWindowRect(h, out RECT r)) return true;
-                if (r.Left < box.Right && box.Left < r.Right && r.Top < box.Bottom && box.Top < r.Bottom) { covered = true; return false; }
+                if (r.Left < box.Right && box.Left < r.Right && r.Top < box.Bottom && box.Top < r.Bottom)
+                {
+                    covered = true;
+                    var title = new System.Text.StringBuilder(64); GetWindowText(h, title, title.Capacity);
+                    TaskbarDiag.Log($"island covered by {cls} \"{title}\" (pid {pid}) at {r.Left},{r.Top} {r.Right - r.Left}x{r.Bottom - r.Top}");   // TEMPORARY
+                    return false;
+                }
                 return true;
             }, IntPtr.Zero);
             return covered;
@@ -451,6 +473,9 @@ namespace WinPlus
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+        [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int max);
 
         private int _zTurn;            // which coming up / going back this is (a late fade leaves a newer one alone)
 
@@ -850,9 +875,84 @@ namespace WinPlus
         /// </summary>
         private void ShowAllChanged()
         {
+            int turn = ++_leaveTurn;
+            if (_open || _notice != null || _alarm != null || _call != null) { BuildSmall(); return; }
+            _small.BeginAnimation(OpacityProperty, null);
+            _small.Opacity = 1;
+            if (_showAll || !SystemParameters.ClientAreaAnimation)
+            {
+                BuildSmall();
+                Animate(SmallWidth(), SmallH, grow: false, ms: 420);
+                return;
+            }
+            // The mouse went off it: what the short island has stays where it is; only the rest goes, folding
+            // away (narrower to nothing and fading) as the island closes in, so what stays slides to its place with
+            // it. Then the short island takes its place: the same things where they already are (only the date, if
+            // the time went, fades in at the end).
+            var wide = _small.Content;
+            var extras = _extras.ToList();
+            bool wideTime = _clock != null;   // (with the time the date is under it; without, on its own at the right)
+            BuildSmall();                 // the short one, made now (for its width)
+            var compact = _small.Content;
+            var newDate = wideTime && _clock == null ? _smallDate : null;
+            double w = SmallWidth();
+            _small.Content = wide;
+            Animate(w, SmallH, grow: false, ms: 420);
+            var time = TimeSpan.FromMilliseconds(420);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            DoubleAnimation? last = null;
+            foreach (var e in extras)
+            {
+                var fold = new ScaleTransform(1, 1);
+                e.LayoutTransform = fold;
+                e.BeginAnimation(FrameworkElement.MarginProperty, new ThicknessAnimation(new Thickness(0), time) { EasingFunction = ease });
+                e.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)));
+                last = new DoubleAnimation(0, time) { EasingFunction = ease };
+                fold.BeginAnimation(ScaleTransform.ScaleXProperty, last);
+            }
+            void Done()
+            {
+                if (turn != _leaveTurn) return;   // the mouse came back meanwhile
+                if (!ReferenceEquals(_small.Content, wide)) return;   // made again meanwhile (something changed)
+                _small.Content = compact;
+                if (newDate != null) { newDate.Opacity = 0; Fade(newDate, 1, 200); }
+            }
+            if (last != null) last.Completed += (_, _) => Done();
+            else Done();
+        }
+
+        private int _leaveTurn;
+        private readonly List<FrameworkElement> _extras = new();   // in the long island only (see BuildSmall)
+
+        private void Extras(StackPanel row, int from)
+        {
+            for (int i = from; i < row.Children.Count; i++) if (row.Children[i] is FrameworkElement e) _extras.Add(e);
+        }
+
+        private void OnWeatherForSmall()
+        {
+            if (!_showAll || _open || _notice != null || _alarm != null || _call != null) return;
             BuildSmall();
-            if (_open || _notice != null || _alarm != null || _call != null) return;
             Animate(SmallWidth(), SmallH, grow: false, ms: 420);
+        }
+
+        private static PrayerWidget.City SmallCity => PrayerWidget.Cities.FirstOrDefault(c => c.Name == IslandPrefs.City) ?? PrayerWidget.Cities[0];
+
+        // ---- More, with the mouse on it: the weather -----------------------------------------------------
+
+        private StackPanel Piece(StackPanel row, string? tip = null)
+        {
+            var box = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(row.Children.Count > 0 ? 18 : 0, 0, 0, 0), FlowDirection = FlowDirection.LeftToRight, ToolTip = tip };
+            row.Children.Add(box);
+            return box;
+        }
+
+        private void Weather(StackPanel row)
+        {
+            if (IslandWeather.Temperature is not double t) return;
+            var box = Piece(row, IslandWeather.Words + "  ·  " + SmallCity.Name);
+            box.Children.Add(new TextBlock { Text = IslandWeather.Symbol, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 14, Foreground = Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+            box.Children.Add(T(Math.Round(t).ToString(CultureInfo.InvariantCulture) + "°", Text, 13, bold: true));
         }
 
         private bool _comingUp;  // see-through, waiting to go over the windows (see OnStart)   // which growing / shrinking this is (an older one finishing late leaves the size alone)
@@ -1037,6 +1137,7 @@ namespace WinPlus
             IslandTiles.Spin(_media.Playing);
             _clock = _count = null;
             _smallDate = null;
+            _extras.Clear();
             TextBlock? byBell = null;   // the time, next to the bell (in a voice room)
             bool faces = false;         // the people in a voice room, from the left end
             // With the mouse on it: everything going on, side by side (it grows longer for it): the people in a voice
@@ -1048,16 +1149,29 @@ namespace WinPlus
             if (!_showAll)
             {
                 if (inRoom) { faces = true; byBell = Faces(row, room!); _clock = byBell; }
-                else if (playing) Song(row, 200);
+                else if (playing) Song(row, 0, discOnly: true);
                 else { Clock(row); Prayer(row); }
                 TickSmall();
             }
             else
             {
+                // What the short island doesn't have is kept in _extras: when the mouse goes off it, only those go
+                // (folding away), and what it has stays where it is.
+                int at;
                 if (inRoom) { faces = true; byBell = Faces(row, room!); _clock = byBell; }
-                if (playing) Song(row, inRoom ? 120 : 160);   // shorter, with the rest beside it
+                if (playing)
+                {
+                    at = row.Children.Count;
+                    Song(row, inRoom ? 120 : 160);   // shorter, with the rest beside it
+                    Extras(row, inRoom ? at : at + 1);   // (the disc stays, if it's what the short one shows)
+                }
+                at = row.Children.Count;
                 if (!inRoom) Clock(row);
                 Prayer(row);
+                if (inRoom || playing) Extras(row, at);
+                at = row.Children.Count;
+                Weather(row);
+                Extras(row, at);
                 TickSmall();
             }
 
@@ -1229,12 +1343,16 @@ namespace WinPlus
         }
 
         /// <summary>The song playing: the record turning (its picture in the middle), its name and the bars.</summary>
-        private void Song(StackPanel row, double maxWidth)
+        /// <summary>The song playing: its disc, then its title and moving bars (only the disc: the short island).</summary>
+        private void Song(StackPanel row, double maxWidth, bool discOnly = false)
         {
             var disc = IslandTiles.Vinyl(_media.Cover, 24);
-            disc.Margin = new Thickness(row.Children.Count > 0 ? 16 : 0, 0, 10, 0);
+            disc.Margin = new Thickness(row.Children.Count > 0 ? 16 : 0, 0, 0, 0);
+            if (discOnly) disc.ToolTip = _media.Title;
             row.Children.Add(disc);
+            if (discOnly) return;
             var title = T(_media.Title, Text);
+            title.Margin = new Thickness(10, 0, 0, 0);   // (its space is its own: it folds away with it)
             title.MaxWidth = maxWidth;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             title.FlowDirection = TrExtension.Flow;

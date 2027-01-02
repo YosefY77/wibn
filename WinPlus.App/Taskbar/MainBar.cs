@@ -1249,6 +1249,26 @@ namespace WinPlus
             if (App.Running)
             {
                 menu.Items.Add(new Separator());
+                // Always on top: its windows stay over every other window (ticked while they are), until it's
+                // unticked. Windows keeps it for the window itself ("topmost"), as long as the window is open.
+                var handles = App.Windows.Select(TaskbarApps.HandleOf).Where(h => h != IntPtr.Zero).ToList();
+                var onTop = new MenuItem
+                {
+                    Header = Lang.T("خلها فوق كل النوافذ"), Tag = "box", IsCheckable = true,
+                    IsChecked = handles.Count > 0 && handles.All(h => (ExStyle(h) & 0x8 /* WS_EX_TOPMOST */) != 0),
+                };
+                onTop.Click += (_, _) =>
+                {
+                    bool up = onTop.IsChecked;
+                    foreach (var h in handles)
+                    {
+                        // (An app run as administrator doesn't let Wibn change its windows: Windows refuses.)
+                        if (!SetWindowPos(h, up ? HWND_TOPMOST : new IntPtr(-2) /* NOTOPMOST */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+                            CrashLog.Write("always on top", new System.ComponentModel.Win32Exception());
+                    }
+                    if (up && handles.Count > 0) Activate(handles[0]);
+                };
+                menu.Items.Add(onTop);
                 var close = new MenuItem { Header = App.Windows.Count > 1 ? Lang.T("سكّر كل النوافذ") : Lang.T("سكّر النافذة") };
                 close.Click += (_, _) =>
                 {

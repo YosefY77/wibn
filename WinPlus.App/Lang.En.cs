@@ -2269,6 +2269,7 @@ namespace WinPlus
             ["ما زبط التحميل:"] = "Couldn't get it:",
             ["ميوت الساوند بورد"] = "Mute soundboard",
             ["ما تسمع أصوات الساوند بورد اللي يشغّلها (عندك بس)"] = "You don't hear the soundboard sounds they play (for you only)",
+            ["خلها فوق كل النوافذ"] = "Keep on top of all windows",
         };
     }
 }

@@ -44,12 +44,20 @@ namespace WinPlus
         private readonly Border _card = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(4), BorderThickness = new Thickness(1) };
         private readonly SolidColorBrush _ink = new(Colors.White);
         private readonly SolidColorBrush _hover = new(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
-        private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(60) };
+        // A click outside every open glass menu closes them. Told by Windows (a low-level mouse hook, only while a
+        // menu is open) with the window the click landed on, not asked every 60 ms: that asked GetAsyncKeyState (the
+        // button is down now) and WPF's IsMouseOver (from the mouse moves WPF has handled so far). A quick move onto
+        // the menu and a click came before WPF had handled the moves: "down, and not over any menu", so the first
+        // click in a menu just opened closed it (the log: "closed by a click outside (1 open)", then picked on the
+        // second try, in the desktop tab's "Classify as" as in the widgets' menus).
+        private static readonly OutsideClickWatcher Clicks = NewClicks();
+        private const int EscKey = 0x5157;
+        private bool _escRegistered;
         private readonly DispatcherTimer _openSoon = new() { Interval = TimeSpan.FromMilliseconds(220) };
         private double _scale = 1;
         private bool _closed;
 
-        public GlassMenu(List<Entry> entries, GlassMenu? parent = null)
+        public GlassMenu(List<Entry> entries, GlassMenu? parent = null, IntPtr owner = default)
         {
             _parent = parent;
             WindowStyle = WindowStyle.None;
@@ -66,13 +74,19 @@ namespace WinPlus
             _host.Children.Add(_card);
             Content = _host;
 
-            _hwnd = new WindowInteropHelper(this).EnsureHandle();
+            // Owned by the window it's opened from (a submenu: by its menu). Windows keeps an owned window over its
+            // owner whatever happens to the order of windows: a menu opened from Wibn's Start menu (always on top,
+            // and put on top again as it shows) went under it, and so could a taskbar's or the island's, raised
+            // over everything after the menu showed.
+            var helper = new WindowInteropHelper(this) { Owner = parent?._hwnd ?? owner };
+            _hwnd = helper.EnsureHandle();
             long ex = GetWindowLongPtr(_hwnd, -20).ToInt64();
             SetWindowLongPtr(_hwnd, -20, (IntPtr)(ex | 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */));
             var src = HwndSource.FromHwnd(_hwnd);
             src.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
             {
                 if (msg == 0x21 /* WM_MOUSEACTIVATE */) { handled = true; return (IntPtr)3; }
+                if (msg == 0x0312 /* WM_HOTKEY */ && w.ToInt32() == EscKey) { handled = true; CloseAll(); }
                 return IntPtr.Zero;
             });
             _scale = src.CompositionTarget.TransformToDevice.M11;
@@ -101,10 +115,10 @@ namespace WinPlus
             // On its way to a submenu the mouse crosses other rows of this menu; reaching the submenu, those don't
             // count: the submenu stays (it closed on the way, and the first click in it went nowhere).
             MouseEnter += (_, _) => _parent?.KeepChild();
-            _watch.Tick += (_, _) => Watch();
             // The glass starts in ShowAt / ShowBeside, once the menu is in its place:
             // on Loaded it's still where Show() put it, so it copied the wrong part of the desktop.
             Open.Add(this);
+            Clicks.Start();
         }
 
         /// <summary>The mouse is on an open glass menu (or one of its submenus).</summary>
@@ -153,12 +167,30 @@ namespace WinPlus
             try
             {
                 CloseAll();
-                var m = new GlassMenu(entries);
+                var m = new GlassMenu(entries, owner: OwnerFor(cm));
                 Last = m;
                 m.ShowAt(pt.X, pt.Y);
                 return true;
             }
             catch (Exception ex) { CrashLog.Write("glass menu", ex); return false; }
+        }
+
+        /// <summary>The window a menu is opened from (its target's, else Wibn's window under the mouse: a right-click
+        /// is where the mouse is), when that window is always on top itself (Wibn's Start menu, taskbar, the island
+        /// over the windows): the one that can be put over the menu. Not one under the windows (a widget): owned by
+        /// it, the menu would go down with it.</summary>
+        private static IntPtr OwnerFor(ContextMenu cm)
+        {
+            IntPtr h = IntPtr.Zero;
+            if (cm.PlacementTarget is DependencyObject target && Window.GetWindow(target) is Window w && w is not GlassMenu)
+                h = new WindowInteropHelper(w).Handle;
+            if (h == IntPtr.Zero)
+            {
+                GetCursorPos(out var pt);
+                IntPtr root = GetAncestor(WindowFromPoint(pt), 2 /* GA_ROOT */);
+                if (root != IntPtr.Zero && HwndSource.FromHwnd(root) is { RootVisual: not GlassMenu }) h = root;
+            }
+            return h != IntPtr.Zero && (GetWindowLongPtr(h, -20).ToInt64() & 0x8 /* WS_EX_TOPMOST */) != 0 ? h : IntPtr.Zero;
         }
 
         /// <summary>Opens a right-click menu: as a glass menu when it can be, else the WPF one.</summary>
@@ -171,22 +203,35 @@ namespace WinPlus
         {
             if (sender is not ContextMenu cm || !ReferenceEquals(e.OriginalSource, cm)) return;
             if (cm.PlacementTarget is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox) return;
-            if (Convert(cm.Items) == null) return;
+            // Whether it can be a glass menu is known only after the menu's own Opened handlers: this class handler
+            // runs before them, and some set their items' text there. It was asked here, before them: the desktop
+            // tab's menu (its "Pin on top" row gets its text in Opened) couldn't be the first time, so the first
+            // right-click on a tile opened WPF's own menu, where a click on "Classify as → Game" did nothing (a
+            // WPF menu in a window that never comes to the front); from the second time on the text was there and
+            // it opened as a glass menu. Now: hidden at once, and decided after them.
             GetCursorPos(out var pt);
-            cm.Opacity = 0;   // never seen: it closes right away
+            cm.Opacity = 0;
             // Its window is already on the screen: hide it now, so the glass menu's glass never copies it.
-            if (PresentationSource.FromVisual(cm) is HwndSource popup) ShowWindow(popup.Handle, 0 /* SW_HIDE */);
+            var popup = PresentationSource.FromVisual(cm) as HwndSource;
+            if (popup != null) ShowWindow(popup.Handle, 0 /* SW_HIDE */);
             // After the menu's own Opened handlers (some fill their items there), before anything is drawn.
             cm.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
             {
+                if (!cm.IsOpen) return;
                 var entries = Convert(cm.Items);
+                if (entries == null || entries.Count == 0)
+                {
+                    // Can't be shown as a glass menu (a control of its own inside): WPF's menu, shown after all.
+                    cm.Opacity = 1;
+                    if (popup != null && !popup.IsDisposed) ShowWindow(popup.Handle, 8 /* SW_SHOWNA */);
+                    return;
+                }
                 cm.IsOpen = false;
                 cm.Opacity = 1;
-                if (entries == null || entries.Count == 0) return;
                 try
                 {
                     CloseAll();
-                    new GlassMenu(entries).ShowAt(pt.X, pt.Y);
+                    new GlassMenu(entries, owner: OwnerFor(cm)).ShowAt(pt.X, pt.Y);
                 }
                 catch (Exception ex) { CrashLog.Write("glass menu", ex); }
             }));
@@ -265,15 +310,18 @@ namespace WinPlus
 
         // ---- Look: the widgets' ---------------------------------------------------------------------
 
+        /// <summary>The look of the widgets, the island and Wibn's taskbar (the Theme page): their color and
+        /// see-through amount (the same brush, so it changes with them), and Windows' blur behind it when that's on.</summary>
         private void ApplyLook()
         {
-            var back = UiLook.BackColor();
-            _card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
-            _card.Background = back is { } b
-                ? new SolidColorBrush(Color.FromArgb(0xF0, b.Color.R, b.Color.G, b.Color.B))
-                : new SolidColorBrush(Color.FromArgb(0xE8, 0x1E, 0x1F, 0x22));
-            SetInk(back is { } l && UiLook.Lightness(l.Color) > 0.6);
+            bool light = WidgetTheme.IsLight;
+            _card.Background = WidgetTheme.Fill;
+            _card.BorderBrush = new SolidColorBrush(light ? Color.FromArgb(0x1A, 0, 0, 0) : Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+            SetInk(light);
+            _backdrop = Backdrop.For(this, () => new[] { Backdrop.Box(_card, 10) });
         }
+
+        private Backdrop? _backdrop;
 
         private void SetInk(bool lightBehind)
         {
@@ -453,7 +501,10 @@ namespace WinPlus
             Left = px / _scale;
             Top = py / _scale;
             UpdateLayout();
-            _watch.Start();
+            OnTop();
+            // Esc closes it: the menu never takes the keyboard (it doesn't take the focus from your app), so Esc
+            // is Wibn's for as long as the menu is open, as it is for Windows' own menus.
+            _escRegistered = RegisterHotKey(_hwnd, EscKey, 0x4000 /* NOREPEAT */, 0x1B);
         }
 
         private void ShowBeside(double left, double right, double top, bool towardLeft)
@@ -469,32 +520,49 @@ namespace WinPlus
             Left = px / _scale;
             Top = py / _scale;
             UpdateLayout();
-            _watch.Start();
+            OnTop();
+        }
+
+        /// <summary>At the very top of the windows "always on top" (where Windows' own menus go), without taking the keyboard.</summary>
+        private void OnTop()
+        {
+            if (_backdrop != null) _backdrop.Stack(new IntPtr(-1) /* HWND_TOPMOST */);   // (its blur right behind it, in the same step)
+            else SetWindowPos(_hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x2 /* NOMOVE */ | 0x1 /* NOSIZE */ | 0x10 /* NOACTIVATE */);
         }
 
         // ---- Closing --------------------------------------------------------------------------------
 
-        private void Watch()
+        private static OutsideClickWatcher NewClicks()
         {
-            if (_closed || _parent != null) return;   // the first menu watches for all of them
-            bool down = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
-            bool esc = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
-            if (esc || (down && !Open.Any(m => m.IsMouseOver)))
+            var w = new OutsideClickWatcher();
+            w.Clicked += hwnd =>
+            {
+                if (Open.Count == 0) return;
+                IntPtr root = GetAncestor(hwnd, 2 /* GA_ROOT */);
+                if (Open.Any(m => m._hwnd == root || m._hwnd == hwnd)) return;
                 CloseAll();
+            };
+            return w;
         }
 
         public void CloseIt()
         {
             if (_closed) return;
             _closed = true;
-            _watch.Stop();
             _openSoon.Stop();
             _child?.CloseIt();
+            if (_escRegistered) { UnregisterHotKey(_hwnd, EscKey); _escRegistered = false; }
             Open.Remove(this);
+            if (Open.Count == 0) Clicks.Stop();
             try { Close(); } catch { }
         }
 
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(System.Drawing.Point pt);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr h, int id);
         [DllImport("user32.dll")] private static extern bool GetCursorPos(out System.Drawing.Point pt);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);

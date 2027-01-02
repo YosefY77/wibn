@@ -580,7 +580,7 @@ namespace WinPlus
                 menu.Items.Add(Item("ثبّته في التاسك بار", () => TaskbarApps.PinFile(path)));
 
             // Pinned: on top of the panel, in a section of its own.
-            var pin = new MenuItem();
+            var pin = new MenuItem { Header = Lang.T(DesktopKinds.IsPinned(path) ? "شيله من المثبتة" : "ثبّته فوق") };   // (again in Opened)
             pin.Click += (_, _) => { DesktopKinds.TogglePin(path); Fill(); };
             menu.Items.Add(pin);
 

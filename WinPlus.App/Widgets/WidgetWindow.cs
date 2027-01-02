@@ -104,7 +104,8 @@ namespace WinPlus
             };
             // Moved to a screen with another scale, Windows resizes it by that scale: put it back in its cells.
             // (Only its own: an Image's bubbles up here too, see WibnAppBar.)
-            DpiChanged += (_, e) => { if (e.Source == this) Dispatcher.BeginInvoke(new Action(PlaceOnGrid)); };
+            // (Not while it's dragged over to another screen: it's put in its cells there when it's let go.)
+            DpiChanged += (_, e) => { if (e.Source == this && !_moving) Dispatcher.BeginInvoke(new Action(() => { if (!_moving) PlaceOnGrid(); })); };
             Closed += (_, _) => OnClosedWidget();
         }
 
@@ -302,6 +303,7 @@ namespace WinPlus
             {
                 if (Math.Abs(dx) < 6 && Math.Abs(dy) < 6) return;   // a click, not a drag
                 _moving = true;
+                _dropGrid = Cells;
                 CaptureMouse();
                 WidgetGridOverlay.Show(Cells, Hwnd);
             }
@@ -364,10 +366,18 @@ namespace WinPlus
             }
             var moved = new RECT { Left = _startRect.Left + (int)dx, Top = _startRect.Top + (int)dy, Right = _startRect.Right + (int)dx, Bottom = _startRect.Bottom + (int)dy };
             MoveTo(moved);
+            // Over another screen (the mouse is there): that screen's grid shows, and it goes on it when let go.
+            GetCursorPos(out POINT mouse);
+            var under = DeskWidgets.GridAt(mouse.X, mouse.Y) ?? Cells;
+            if (!ReferenceEquals(under, _dropGrid))
+            {
+                _dropGrid = under;
+                WidgetGridOverlay.Show(under, Hwnd);
+            }
             WidgetGridOverlay.Follow(moved);
             // Where it will go when let go: shown on the grid (green: free, red: taken).
-            var (tc, tr) = TargetCell(dx, dy);
-            WidgetGridOverlay.Mark(Cells.RectOf(tc, tr, Data.W, Data.H), DeskWidgets.CanPlace(this, tc, tr, Data.W, Data.H));
+            var (tc, tr, tw, th) = Target(under, dx, dy);
+            WidgetGridOverlay.Mark(under.RectOf(tc, tr, tw, th), DeskWidgets.CanPlace(this, tc, tr, tw, th, under));
         }
 
         private bool _dropping, _swallowUp;
@@ -388,11 +398,15 @@ namespace WinPlus
             return (col, row, colEnd - col, rowEnd - row);
         }
 
-        /// <summary>The cells its top-left corner is nearest to, moved this far (pixels), inside the grid.</summary>
-        private (int col, int row) TargetCell(double dx, double dy)
+        private WidgetGrid? _dropGrid;   // the grid of the screen it's dragged over
+
+        /// <summary>The cells on a grid its top-left corner is nearest to, moved this far (pixels): inside that grid,
+        /// as many cells as it has (fewer only if that screen's grid is smaller).</summary>
+        private (int col, int row, int w, int h) Target(WidgetGrid grid, double dx, double dy)
         {
-            var (col, row) = Cells.CellAt(_startRect.Left + dx, _startRect.Top + dy);
-            return (Math.Clamp(col, 0, Math.Max(0, Cells.Columns - Data.W)), Math.Clamp(row, 0, Math.Max(0, Cells.Rows - Data.H)));
+            int w = Math.Min(Data.W, Math.Max(2, grid.Columns)), h = Math.Min(Data.H, Math.Max(2, grid.Rows));
+            var (col, row) = grid.CellAt(_startRect.Left + dx, _startRect.Top + dy);
+            return (Math.Clamp(col, 0, Math.Max(0, grid.Columns - w)), Math.Clamp(row, 0, Math.Max(0, grid.Rows - h)), w, h);
         }
 
         private void OnDrop(object sender, MouseButtonEventArgs e)
@@ -425,10 +439,17 @@ namespace WinPlus
             else
             {
                 _moving = false;
-                var (col, row) = TargetCell(now.X - _pressAt.X, now.Y - _pressAt.Y);
-                bool free = DeskWidgets.CanPlace(this, col, row, Data.W, Data.H);
-                TaskbarDiag.Log($"widget {Data.Kind} dropped: cell {Data.Col},{Data.Row} -> {col},{row} ({(free ? "free" : "taken")}); grid {Cells.Columns}x{Cells.Rows}, cell {Cells.CellW:0}x{Cells.CellH:0} px");
-                if (free) { Data.Col = col; Data.Row = row; }
+                var grid = _dropGrid ?? Cells;
+                _dropGrid = null;
+                var (col, row, w, h) = Target(grid, now.X - _pressAt.X, now.Y - _pressAt.Y);
+                bool free = DeskWidgets.CanPlace(this, col, row, w, h, grid);
+                if (free)
+                {
+                    // On another screen: it's that screen's widget now (its cells, its size in cells: the same
+                    // number of cells, each as big as that screen's).
+                    if (!ReferenceEquals(grid, Cells)) { Cells = grid; Data.Screen = grid.Device; }
+                    Data.Col = col; Data.Row = row; Data.W = w; Data.H = h;
+                }
             }
             PlaceOnGrid();   // in its cells: the new ones, or back where it was if they were taken
             Relayout(force: true);
