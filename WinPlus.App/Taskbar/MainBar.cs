@@ -187,6 +187,8 @@ namespace WinPlus
 
             // Windows' blur behind the bars (if it's on): the bars' shapes, following them as they slide away and back.
             var corner = look.Corner;
+            EdgeLight.Attach(_dock, corner);   // its edge lights up around the mouse
+            if (_clockBar != null) EdgeLight.Attach(_clockBar, corner);
             var backdrop = Backdrop.For(this, () => new[] { Backdrop.Box(_dock, corner), _clockBar != null ? Backdrop.Box(_clockBar, corner) : null });
             if (backdrop != null) SourceInitialized += (_, _) => backdrop.Watch(Slide);
 
@@ -665,6 +667,12 @@ namespace WinPlus
         {
             IntPtr front = TaskbarHost.Foreground;
             foreach (var b in _all) b.Refresh(front);
+            // The app in use is big (as big as magnify makes an icon): the new one grows, the last one goes back.
+            if (_maxGrow > 1)
+            {
+                CompositionTarget.Rendering -= OnMagnifyFrame;
+                CompositionTarget.Rendering += OnMagnifyFrame;
+            }
         }
 
         // ---- Fitting the apps in any screen (FHD, 2K, 4K, small, portrait…) --------------------------------
@@ -799,6 +807,9 @@ namespace WinPlus
                     double d = Math.Abs(mx - center) / reach;
                     target = d >= 1 ? 1 : 1 + grow * (1 + Math.Cos(Math.PI * d)) / 2;
                 }
+                // The app whose window is in use: as big as the icon under the mouse, all the time. Only it:
+                // the icons beside it keep their size (no reach around it, as the mouse has).
+                if (_buttons[i].Active) target = _maxGrow;
                 double now = _buttons[i].Grow;
                 double next = now + (target - now) * 0.3;
                 if (Math.Abs(next - target) < 0.004) next = target; else moving = true;
@@ -1146,6 +1157,7 @@ namespace WinPlus
         {
             bool running = App.Running;
             bool active = running && App.Windows.Any(w => TaskbarApps.HandleOf(w) == front);
+            Active = active;
             bool attention = running && App.Windows.Any(w => TaskbarApps.Prop(w, "State")?.ToString() == "Flashing");
             _mark.Visibility = running ? Visibility.Visible : Visibility.Hidden;
             ((Shape)_mark).Fill = attention ? _look.Attention : active ? _look.Accent : _look.Muted;
@@ -1192,6 +1204,9 @@ namespace WinPlus
 
         /// <summary>The room it has on the bar (less when many apps must fit).</summary>
         public void SetSlot(double width) => Width = width;
+
+        /// <summary>One of its windows is the one in use (in front).</summary>
+        public bool Active { get; private set; }
 
         /// <summary>Magnify: the icon's size and how far it moves aside.</summary>
         public void SetGrow(double scale, double shift)

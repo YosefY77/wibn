@@ -322,6 +322,7 @@ namespace WinPlus
         }
 
         private Backdrop? _backdrop;
+        private bool _lit;
 
         private void SetInk(bool lightBehind)
         {
@@ -424,6 +425,7 @@ namespace WinPlus
                 stack.Children.Add(row);
             }
             _card.Child = stack;
+            if (!_lit) { _lit = true; EdgeLight.Attach(_card, 10); }   // its edge lights up around the mouse
         }
 
         private void PaintBox(Border box, bool on)

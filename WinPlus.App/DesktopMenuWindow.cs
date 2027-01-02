@@ -78,6 +78,7 @@ namespace WinPlus
                 Margin = new Thickness(0),
             };
             Content = _card;
+            EdgeLight.Attach(_card, 8);   // its edge lights up around the mouse
             Backdrop.For(this, () => new[] { Backdrop.Box(_card, 8) })?.FadeWith(this);   // Windows' blur behind it (if on), fading in with it
 
             _soon.Tick += (_, _) => { _soon.Stop(); var a = _afterSoon; _afterSoon = null; a?.Invoke(); };

@@ -231,6 +231,9 @@ namespace WinPlus
 
             // The content follows the outline as it grows (its own box, clipped to the round corners).
             _shape.ShapeChanged += FitContent;
+            // Its edge lights up around the mouse (its own outline: the curves into the screen's edge too).
+            var light = EdgeLight.Attach(_shape, 0, events: this, outline: _shape.Outline);
+            if (light != null) _shape.ShapeChanged += light.InvalidateVisual;
             var backdrop = _backdrop = Backdrop.For(this, () =>
             {
                 // Its body, with the top corners past the screen's edge (so only the bottom ones are round), and its two
@@ -271,6 +274,9 @@ namespace WinPlus
                 ShowAllChanged();
             };
             MouseLeave += (_, _) => { if (_showAll) { _showAll = false; ShowAllChanged(); } };
+            // Up for the mouse at the edge: back under the window once the mouse goes off it (not while it's open).
+            MouseLeave += (_, _) => { if (_peek && !_open) { _peek = false; OnStart(TaskbarHost.StartScreen); } };
+            Closed += (_, _) => HideEdge();
             IslandWeather.Changed += OnWeatherForSmall;
             Closed += (_, _) => IslandWeather.Changed -= OnWeatherForSmall;
             // Pressed while it's over the windows with a Start menu: Windows closes the Start menu as the button goes
@@ -336,7 +342,7 @@ namespace WinPlus
             // Pressed right now (the button itself, not WPF's word for it): the click that closes a Start menu is read
             // by Wibn before the island hears of its own press, so a flag set on the press came too late, sometimes.
             if (!_pressed && PressedOnIt()) _pressed = true;
-            bool up = (screen != IntPtr.Zero && screen == MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST)) || _notice != null || _alarm != null || _call != null || _open || _pressed;   // (open: in use, over everything)   // a message to you shows over the windows too
+            bool up = (screen != IntPtr.Zero && screen == MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST)) || _notice != null || _alarm != null || _call != null || _open || _pressed || _peek;   // (open: in use, over everything)   // a message to you shows over the windows too
             bool changed = up != _up;
             if (changed)
             {
@@ -488,6 +494,61 @@ namespace WinPlus
         {
             if (_backdrop != null) _backdrop.Stack(after);
             else SetWindowPos(_hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            // Under the windows: a line at the top edge above it brings it up (as the taskbar's does); over them: none.
+            if (after == new IntPtr(1) /* HWND_BOTTOM */) ShowEdge(); else HideEdge();
+        }
+
+        // ---- Under a maximized window: up with the mouse at the top edge, after the taskbar's wait -------------
+
+        private EdgeTrigger? _edge;
+        private DispatcherTimer? _peekWait;
+        private bool _peek;   // up over the windows for the mouse at the edge, till the mouse leaves it
+
+        private void ShowEdge()
+        {
+            if (_edge != null || _hwnd == IntPtr.Zero || !IsVisible) return;
+            if (!GetWindowRect(_hwnd, out RECT r)) return;
+            IntPtr monitor = MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST);
+            var edge = new EdgeTrigger(monitor, top: true, r.Left, r.Right);
+            edge.Touched += OnEdgeTouched;
+            edge.Gone += _ => _peekWait?.Stop();   // left before the wait ended: it stays under
+            _edge = edge;
+            edge.Show();
+        }
+
+        private void HideEdge()
+        {
+            _peekWait?.Stop();
+            if (_edge == null) return;
+            var edge = _edge;
+            _edge = null;
+            edge.Close();
+        }
+
+        /// <summary>The mouse at the top edge over it: up over whatever is there (any window), after the wait set for
+        /// the taskbar (Taskbar page), so passing by doesn't bring it up.</summary>
+        private void OnEdgeTouched(EdgeTrigger edge)
+        {
+            int delay = TaskbarSettings.PeekDelay;
+            if (delay <= 0) { PeekUp(); return; }
+            _peekWait ??= new DispatcherTimer();
+            _peekWait.Stop();
+            _peekWait.Interval = TimeSpan.FromMilliseconds(delay);
+            _peekWait.Tick -= OnPeekWaited;
+            _peekWait.Tick += OnPeekWaited;
+            _peekWait.Start();
+        }
+
+        private void OnPeekWaited(object? sender, EventArgs e)
+        {
+            _peekWait?.Stop();   // once: a wait, not a repeating check
+            if (_edge != null) PeekUp();
+        }
+
+        private void PeekUp()
+        {
+            _peek = true;
+            OnStart(TaskbarHost.StartScreen);
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? name);
@@ -876,6 +937,8 @@ namespace WinPlus
         private void ShowAllChanged()
         {
             int turn = ++_leaveTurn;
+            bool wasSong = _songHover;
+            if (!_showAll) _songHover = false;   // (a paused song's controls stay only while the mouse is on it)
             if (_open || _notice != null || _alarm != null || _call != null) { BuildSmall(); return; }
             _small.BeginAnimation(OpacityProperty, null);
             _small.Opacity = 1;
@@ -894,7 +957,9 @@ namespace WinPlus
             bool wideTime = _clock != null;   // (with the time the date is under it; without, on its own at the right)
             BuildSmall();                 // the short one, made now (for its width)
             var compact = _small.Content;
-            var newDate = wideTime && _clock == null ? _smallDate : null;
+            // What the short one has that the long one didn't: it fades in at the end, in its place (the date if the
+            // time went; with a song's controls: the time, the date, the language and the faces).
+            var fadeIn = wasSong ? _shortOnly.ToList() : wideTime && _clock == null && _smallDate != null ? new List<FrameworkElement> { _smallDate } : new List<FrameworkElement>();
             double w = SmallWidth();
             _small.Content = wide;
             Animate(w, SmallH, grow: false, ms: 420);
@@ -915,7 +980,7 @@ namespace WinPlus
                 if (turn != _leaveTurn) return;   // the mouse came back meanwhile
                 if (!ReferenceEquals(_small.Content, wide)) return;   // made again meanwhile (something changed)
                 _small.Content = compact;
-                if (newDate != null) { newDate.Opacity = 0; Fade(newDate, 1, 200); }
+                foreach (var e in fadeIn) { e.Opacity = 0; Fade(e, 1, 200); }
             }
             if (last != null) last.Completed += (_, _) => Done();
             else Done();
@@ -923,6 +988,41 @@ namespace WinPlus
 
         private int _leaveTurn;
         private readonly List<FrameworkElement> _extras = new();   // in the long island only (see BuildSmall)
+        private readonly List<FrameworkElement> _shortOnly = new();   // in the short island, not in the long one with a song
+        private bool _songHover;   // the long island shows a song's controls (kept while paused from them)
+
+        private void Only(StackPanel row, int from)
+        {
+            for (int i = from; i < row.Children.Count; i++) if (row.Children[i] is FrameworkElement e) _shortOnly.Add(e);
+        }
+
+        /// <summary>The song's controls: back, play or pause, next (the app playing it does it).</summary>
+        private void Controls(StackPanel row)
+        {
+            var box = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), FlowDirection = FlowDirection.LeftToRight };
+            box.Children.Add(Control("\uE892", Lang.T("السابق"), _media.Previous));
+            box.Children.Add(Control(_media.Playing ? "\uE769" : "\uE768", _media.Playing ? Lang.T("إيقاف مؤقت") : Lang.T("شغّل"), _media.PlayPause, big: true));
+            box.Children.Add(Control("\uE893", Lang.T("التالي"), _media.Next));
+            row.Children.Add(box);
+        }
+
+        private FrameworkElement Control(string glyph, string tip, Action act, bool big = false)
+        {
+            double size = big ? 26 : 22;
+            var button = new Border
+            {
+                Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = Brushes.Transparent,
+                Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, ToolTip = tip, VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = glyph, FontFamily = WidgetBits.Icons, FontSize = big ? 13 : 11, Foreground = Text, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            };
+            var hover = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+            button.MouseEnter += (_, _) => button.Background = hover;
+            button.MouseLeave += (_, _) => button.Background = Brushes.Transparent;
+            button.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            // (Handled: a click on it isn't a click that opens the island.)
+            button.MouseLeftButtonUp += (_, e) => { e.Handled = true; try { act(); } catch (Exception ex) { CrashLog.Write("island song control", ex); } };
+            return button;
+        }
 
         private void Extras(StackPanel row, int from)
         {
@@ -1100,6 +1200,7 @@ namespace WinPlus
         {
             if (!_open) return;
             _open = false;
+            _peek = IsMouseOver && _peek;   // (up for the edge: it stays only while the mouse is still on it)
             TaskbarDiag.Log("island closed (a click outside it)");
             StopOutsideClicks();
             OnStart(TaskbarHost.StartScreen);   // back under the windows
@@ -1138,6 +1239,8 @@ namespace WinPlus
             _clock = _count = null;
             _smallDate = null;
             _extras.Clear();
+            _shortOnly.Clear();
+            bool songHover = false;      // the mouse on it with a song: the song's controls instead of the time, the date, the faces
             TextBlock? byBell = null;   // the time, next to the bell (in a voice room)
             bool faces = false;         // the people in a voice room, from the left end
             // With the mouse on it: everything going on, side by side (it grows longer for it): the people in a voice
@@ -1148,9 +1251,15 @@ namespace WinPlus
             bool playing = _media.Title.Length > 0 && _media.Playing;
             if (!_showAll)
             {
-                if (inRoom) { faces = true; byBell = Faces(row, room!); _clock = byBell; }
-                else if (playing) Song(row, 0, discOnly: true);
-                else { Clock(row); Prayer(row); }
+                if (playing) Disc(row);   // the song's disc, at the left end
+                if (inRoom)
+                {
+                    int from = row.Children.Count;
+                    faces = true; byBell = Faces(row, room!); _clock = byBell; FacesAfterDisc(row, playing);
+                    Only(row, from);   // (not in the long one while a song plays: they show again as it shortens)
+                }
+                else if (playing) Song(row, SongFull);   // no voice room: the disc and the title
+                else { int from = row.Children.Count; Clock(row); Prayer(row); Only(row, from); }
                 TickSmall();
             }
             else
@@ -1158,12 +1267,36 @@ namespace WinPlus
                 // What the short island doesn't have is kept in _extras: when the mouse goes off it, only those go
                 // (folding away), and what it has stays where it is.
                 int at;
-                if (inRoom) { faces = true; byBell = Faces(row, room!); _clock = byBell; }
+                // A song (playing, or paused from here: its controls stay while the mouse is on it): the disc, its
+                // title and its controls, then the prayer and the weather. The time, the date, the language and the
+                // faces of a voice room go for it.
+                songHover = _media.Title.Length > 0 && (playing || _songHover);
+                _songHover = songHover;
+                if (songHover)
+                {
+                    int first = row.Children.Count;
+                    Disc(row);
+                    if (!playing) Extras(row, first);   // (paused: the short one has no disc)
+                    at = row.Children.Count;
+                    Song(row, SongFull);
+                    if (inRoom || !playing) Extras(row, at);   // (the short one has the title only out of a voice room)
+                    at = row.Children.Count;
+                    Controls(row);
+                    Prayer(row);
+                    Weather(row);
+                    Extras(row, at);
+                    TickSmall();
+                }
+                else
+                {
+                if (playing) Disc(row);
+                if (inRoom) { faces = true; byBell = Faces(row, room!); _clock = byBell; FacesAfterDisc(row, playing); }
                 if (playing)
                 {
                     at = row.Children.Count;
-                    Song(row, inRoom ? 120 : 160);   // shorter, with the rest beside it
-                    Extras(row, inRoom ? at : at + 1);   // (the disc stays, if it's what the short one shows)
+                    // In a voice room its title (shorter) shows only here; out of one the short island has it whole too.
+                    Song(row, inRoom ? 120 : SongFull);
+                    if (inRoom) Extras(row, at);
                 }
                 at = row.Children.Count;
                 if (!inRoom) Clock(row);
@@ -1173,6 +1306,7 @@ namespace WinPlus
                 Weather(row);
                 Extras(row, at);
                 TickSmall();
+                }
             }
 
             // At the right end: the bell (with the red number of messages to you not read yet; with the mouse on
@@ -1191,6 +1325,7 @@ namespace WinPlus
                 var timeBox = WithDate(byBell);
                 timeBox.Margin = new Thickness(12, 0, 8, 0);
                 right.Add(timeBox);
+                _shortOnly.Add(timeBox);
             }
             _smallTimer = IslandAlarms.NextTimer;
             if (_smallTimer != null)
@@ -1219,7 +1354,7 @@ namespace WinPlus
                 language.ToolTip = TaskbarLanguage.ShownName;
                 info.Children.Add(language);
             }
-            if (info.Children.Count > 0) right.Add(info);
+            if (info.Children.Count > 0 && !songHover) { right.Add(info); _shortOnly.Add(info); }
 
             // A download going (or just done), and how many things are on the shelf.
             _dlBar = null; _dlText = null;
@@ -1343,21 +1478,73 @@ namespace WinPlus
         }
 
         /// <summary>The song playing: the record turning (its picture in the middle), its name and the bars.</summary>
-        /// <summary>The song playing: its disc, then its title and moving bars (only the disc: the short island).</summary>
-        private void Song(StackPanel row, double maxWidth, bool discOnly = false)
+        /// <summary>The song playing's disc (its title in the tooltip), at the left end: the faces of a voice room after it.</summary>
+        private void Disc(StackPanel row)
         {
             var disc = IslandTiles.Vinyl(_media.Cover, 24);
-            disc.Margin = new Thickness(row.Children.Count > 0 ? 16 : 0, 0, 0, 0);
-            if (discOnly) disc.ToolTip = _media.Title;
+            disc.Margin = new Thickness(0);   // (what comes after it keeps its own space from it)
+            disc.ToolTip = _media.Title;
             row.Children.Add(disc);
-            if (discOnly) return;
-            var title = T(_media.Title, Text);
-            title.Margin = new Thickness(10, 0, 0, 0);   // (its space is its own: it folds away with it)
-            title.MaxWidth = maxWidth;
-            title.TextTrimming = TextTrimming.CharacterEllipsis;
-            title.FlowDirection = TrExtension.Flow;
+        }
+
+        private const double SongFull = 120;   // a song's title: the longer ones move along to show all of it
+
+        /// <summary>After the disc, the faces right next to it.</summary>
+        private static void FacesAfterDisc(StackPanel row, bool disc)
+        {
+            if (disc && row.Children.Count > 1 && row.Children[1] is FrameworkElement first)
+                first.Margin = new Thickness(4, first.Margin.Top, first.Margin.Right, first.Margin.Bottom);
+        }
+
+        /// <summary>The song playing: its title and moving bars (its disc is at the left end).</summary>
+        private void Song(StackPanel row, double maxWidth)
+        {
+            var title = Marquee(_media.Title, maxWidth);
+            // (Its space is its own: it folds away with it.) Right after the disc, close to it.
+            bool afterDisc = row.Children.Count == 1;
+            title.Margin = new Thickness(row.Children.Count == 0 ? 0 : afterDisc ? 10 : 16, 0, 0, 0);
             row.Children.Add(title);
             row.Children.Add(Bars());
+        }
+
+        /// <summary>
+        /// A title no wider than this: a longer one keeps its place (the island doesn't grow for it) and moves along
+        /// slowly to show all of it, waits at the end, comes back, and again. Arabic starts at its right.
+        /// </summary>
+        private static FrameworkElement Marquee(string text, double maxWidth)
+        {
+            var words = T(text, Text);
+            words.TextTrimming = TextTrimming.None;
+            bool arabic = false;
+            foreach (char ch in text) { if (char.IsLetter(ch)) { arabic = ch >= 0x0600 && ch <= 0x06FF; break; } }
+            words.FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double width = Math.Ceiling(words.DesiredSize.Width), height = Math.Ceiling(words.DesiredSize.Height);
+            if (width <= maxWidth) return words;
+
+            var move = new TranslateTransform();
+            words.RenderTransform = move;
+            var strip = new Canvas { Width = maxWidth, Height = height, ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
+            Canvas.SetLeft(words, 0);
+            strip.Children.Add(words);
+
+            double far = width - maxWidth;                 // how far it moves
+            double start = arabic ? -far : 0, end = arabic ? 0 : -far;
+            var wait = TimeSpan.FromSeconds(1.6);
+            var go = TimeSpan.FromSeconds(far / 28);       // about 28 DIP a second: easy to read
+            var back = TimeSpan.FromSeconds(0.6);
+            var ride = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+            ride.KeyFrames.Add(new DiscreteDoubleKeyFrame(start, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            ride.KeyFrames.Add(new DiscreteDoubleKeyFrame(start, KeyTime.FromTimeSpan(wait)));
+            ride.KeyFrames.Add(new LinearDoubleKeyFrame(end, KeyTime.FromTimeSpan(wait + go)));
+            ride.KeyFrames.Add(new DiscreteDoubleKeyFrame(end, KeyTime.FromTimeSpan(wait + go + wait)));
+            ride.KeyFrames.Add(new EasingDoubleKeyFrame(start, KeyTime.FromTimeSpan(wait + go + wait + back), new CubicEase { EasingMode = EasingMode.EaseInOut }));
+            move.X = start;
+            // Moving only while it's shown: taken away (the island made again), its animation stops.
+            strip.Loaded += (_, _) => { if (SystemParameters.ClientAreaAnimation) move.BeginAnimation(TranslateTransform.XProperty, ride); };
+            strip.Unloaded += (_, _) => move.BeginAnimation(TranslateTransform.XProperty, null);
+            strip.ToolTip = text;
+            return strip;
         }
 
         /// <summary>The time, the date under it.</summary>

@@ -42,6 +42,11 @@ namespace WinPlus
             grid.Children.Add(Row(Slider(Glass.BlurMore, v => Glass.BlurMore = v), "\uE91B", Lang.T("قوة التغبيش"),
                 Lang.T("0% تغبيش ويندوز بس، وكل ما زادت تغبش أكثر")));
 
+            var edgeLight = new CheckBox { Style = St("Switch"), IsChecked = EdgeLight.Enabled };
+            edgeLight.Click += (_, _) => EdgeLight.Enabled = edgeLight.IsChecked == true;
+            grid.Children.Add(Row(edgeLight, "\uE706", Lang.T("لمعة الأطراف"),
+                Lang.T("لما تحط الماوس على الويدجتس والجزيرة والتاسك بار والقوائم، حافتها تنور نور خفيف حول الماوس")));
+
             // The desktop's right-click menu drawn by Wibn, in this look (Windows' own commands in it).
             var menu = new CheckBox { Style = St("Switch"), IsChecked = DesktopMenu.Enabled };
             menu.Click += (_, _) => DesktopMenu.Enabled = menu.IsChecked == true;

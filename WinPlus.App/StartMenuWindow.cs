@@ -204,6 +204,7 @@ namespace WinPlus
             };
             _host = new Grid { FlowDirection = FlowDirection.LeftToRight, Background = Brushes.Transparent };
             _host.Children.Add(_card);
+            EdgeLight.Attach(_card, 16);   // its edge lights up around the mouse
             Content = _host;
             // Windows' blur behind the card, as behind the widgets, the taskbar and the island (if it's on).
             var backdrop = Backdrop.For(this, () => new[] { Backdrop.Box(_card, 16) });

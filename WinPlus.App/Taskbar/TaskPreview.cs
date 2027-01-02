@@ -108,6 +108,7 @@ namespace WinPlus
             };
             Content = _card;
             Backdrop.For(this, () => new[] { Backdrop.Box(_card, 12) });   // Windows' blur behind (if on)
+            EdgeLight.Attach(_card, 12);   // its edge lights up around the mouse
 
             SourceInitialized += (_, _) =>
             {

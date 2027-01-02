@@ -2270,6 +2270,8 @@ namespace WinPlus
             ["ميوت الساوند بورد"] = "Mute soundboard",
             ["ما تسمع أصوات الساوند بورد اللي يشغّلها (عندك بس)"] = "You don't hear the soundboard sounds they play (for you only)",
             ["خلها فوق كل النوافذ"] = "Keep on top of all windows",
+            ["لمعة الأطراف"] = "Edge glow",
+            ["لما تحط الماوس على الويدجتس والجزيرة والتاسك بار والقوائم، حافتها تنور نور خفيف حول الماوس"] = "With the mouse on the widgets, the island, the taskbar and the menus, their edge lights up softly around the mouse",
         };
     }
 }

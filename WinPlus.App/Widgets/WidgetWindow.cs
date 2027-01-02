@@ -74,6 +74,7 @@ namespace WinPlus
             };
             _root.Children.Add(_frame);
             if (Framed) Backdrop.For(this, () => new[] { Backdrop.Box(_frame, 16) });   // Windows' blur behind the frame (if it's on)
+            if (Framed) EdgeLight.Attach(_frame, 16);   // its edge lights up around the mouse
 
             Content = _root;
 

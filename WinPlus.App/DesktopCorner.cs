@@ -402,6 +402,7 @@ namespace WinPlus
             Content = new Grid { Background = Brushes.Transparent, Children = { _tab } };
             // Windows' blur behind it (if on), following its slide.
             Backdrop.For(this, () => new[] { Backdrop.Box(_tab, 10) })?.Watch(_slide);
+            EdgeLight.Attach(_tab, 10);   // its edge lights up around the mouse
 
             _tab.MouseLeftButtonUp += (_, e) => { e.Handled = true; Clicked?.Invoke(); };
             SourceInitialized += (_, _) =>
