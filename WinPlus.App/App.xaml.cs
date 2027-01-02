@@ -45,6 +45,7 @@ namespace WinPlus
             if (e.Args.Length == 0) SettingsTransfer.ApplyPending();
             Lang.Init(this);  // Arabic or English, before any window
             AccentColor.Init(this);   // the app's color (white, or the one picked), before any window
+            if (probe) Features.CaptureOnForEveryone();   // (Wibn itself, not its helper processes)
             MenuCloser.Init();   // every right-click menu closes with a click outside it, also over other apps
             LatinDigits();       // numbers drawn as they're written (0-9): no boxes where a font has no Arabic-Indic digits
             if (probe) BootProbe.Mark("settings brought in + language");

@@ -574,9 +574,9 @@ namespace WinPlus
             }
             menu.Items.Add(Item("افتح", () => Open(path)));
             menu.Items.Add(Item("اعرضه في مكانه", () => Reveal(path)));
-            // Programs and their shortcuts can go on Wibn's taskbar (while it's on).
+            // Programs and their shortcuts can go on Wibn's taskbar (while it's on), and games' shortcuts (.url: Steam's…).
             string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
-            if (TaskbarSettings.Enabled && ext is ".lnk" or ".exe")
+            if (TaskbarSettings.Enabled && ext is ".lnk" or ".exe" or ".url")
                 menu.Items.Add(Item("ثبّته في التاسك بار", () => TaskbarApps.PinFile(path)));
 
             // Pinned: on top of the panel, in a section of its own.

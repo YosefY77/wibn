@@ -79,7 +79,28 @@ namespace WinPlus
 
             ApplyLook();
             Fill(entries);
-            _openSoon.Tick += (_, _) => { _openSoon.Stop(); OpenPending(); };
+            _openSoon.Tick += (_, _) =>
+            {
+                _openSoon.Stop();
+                // On its way to the open submenu the mouse crosses other rows of this menu (slowly, or across many
+                // rows, longer than any wait): the submenu closed on the way, and the click in it landed on nothing
+                // ("Classify as → Game" needed a second try; the log: the click came with only this menu open). So,
+                // like Windows' and macOS's menus: while the mouse keeps moving toward the submenu (inside the
+                // triangle from where it was to the submenu's near side), the switch waits; it happens once the mouse
+                // rests on a row, or goes another way.
+                GetCursorPos(out var now);
+                if (_child != null && now != _aimFrom && HeadingTo(_child, _aimFrom, now))
+                {
+                    _aimFrom = now;
+                    _openSoon.Interval = TimeSpan.FromMilliseconds(120);
+                    _openSoon.Start();
+                    return;
+                }
+                OpenPending();
+            };
+            // On its way to a submenu the mouse crosses other rows of this menu; reaching the submenu, those don't
+            // count: the submenu stays (it closed on the way, and the first click in it went nowhere).
+            MouseEnter += (_, _) => _parent?.KeepChild();
             _watch.Tick += (_, _) => Watch();
             // The glass starts in ShowAt / ShowBeside, once the menu is in its place:
             // on Loaded it's still where Show() put it, so it copied the wrong part of the desktop.
@@ -264,6 +285,7 @@ namespace WinPlus
 
         private Entry? _pending;
         private Border? _pendingRow;
+        private System.Drawing.Point _aimFrom;   // where the mouse was when the wait to switch submenus began
 
         private void Fill(List<Entry> entries)
         {
@@ -278,6 +300,9 @@ namespace WinPlus
                 }
                 if (e.Element != null)
                 {
+                    // Opened again (a submenu shown a second time): out of the row it was in before (a crash otherwise).
+                    if (e.Element.Parent is Decorator was) was.Child = null;
+                    else if (e.Element.Parent is Panel wasIn) wasIn.Children.Remove(e.Element);
                     stack.Children.Add(new Border { Padding = new Thickness(8, 6, 10, 6), Child = e.Element });
                     continue;
                 }
@@ -323,7 +348,11 @@ namespace WinPlus
                     row.Background = _hover;
                     if (_childRow == row) { _openSoon.Stop(); return; }
                     _pending = entry; _pendingRow = row;
-                    _openSoon.Stop(); _openSoon.Start();   // open (or close) the submenu after a short pause
+                    // Open (or close) the submenu after a short pause; longer while one is open (the mouse may be
+                    // crossing this row on its way to it).
+                    GetCursorPos(out _aimFrom);
+                    _openSoon.Interval = TimeSpan.FromMilliseconds(220);
+                    _openSoon.Stop(); _openSoon.Start();
                 };
                 row.MouseLeave += (_, _) => { if (_childRow != row) row.Background = Brushes.Transparent; };
                 row.MouseLeftButtonUp += (_, ev) =>
@@ -354,6 +383,37 @@ namespace WinPlus
             box.BorderBrush = on ? AccentColor.Brush : new SolidColorBrush(Color.FromArgb(0x99, _ink.Color.R, _ink.Color.G, _ink.Color.B));
             box.Background = on ? AccentColor.Brush : Brushes.Transparent;
             box.Child = on ? new TextBlock { Text = "\uE73E", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = AccentColor.OnAccent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null;
+        }
+
+        private void KeepChild()
+        {
+            _openSoon.Stop();
+            _pending = null; _pendingRow = null;
+            foreach (var row in (_card.Child as Panel)?.Children.OfType<Border>() ?? Enumerable.Empty<Border>())
+                if (row != _childRow) row.Background = Brushes.Transparent;
+            if (_childRow != null) _childRow.Background = _hover;
+        }
+
+        /// <summary>The mouse, gone from <paramref name="from"/> to <paramref name="now"/>, is on its way to the
+        /// submenu: inside the triangle from where it was to the submenu's near corners (a little wider, for an
+        /// unsteady hand).</summary>
+        private bool HeadingTo(GlassMenu child, System.Drawing.Point from, System.Drawing.Point now)
+        {
+            double s = child._scale;
+            double cl = child.Left * s, cr = (child.Left + child.ActualWidth) * s, ct = child.Top * s - 8, cb = (child.Top + child.ActualHeight) * s + 8;
+            double nearX = Math.Abs(cl - from.X) < Math.Abs(cr - from.X) ? cl : cr;
+            // Moving away from the submenu's side isn't toward it.
+            if (Math.Sign(nearX - from.X) != Math.Sign(now.X - from.X) && now.X != from.X) return false;
+            return InTriangle(now.X, now.Y, from.X, from.Y, nearX, ct, nearX, cb);
+        }
+
+        private static bool InTriangle(double px, double py, double ax, double ay, double bx, double by, double cx, double cy)
+        {
+            double d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+            double d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+            double d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+            bool neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
+            return !(neg && pos);
         }
 
         private void OpenPending()
@@ -419,7 +479,8 @@ namespace WinPlus
             if (_closed || _parent != null) return;   // the first menu watches for all of them
             bool down = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
             bool esc = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
-            if (esc || (down && !Open.Any(m => m.IsMouseOver))) CloseAll();
+            if (esc || (down && !Open.Any(m => m.IsMouseOver)))
+                CloseAll();
         }
 
         public void CloseIt()

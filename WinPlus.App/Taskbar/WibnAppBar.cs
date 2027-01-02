@@ -96,6 +96,16 @@ namespace WinPlus
         /// Shown or not, and keeping its part of the screen or not: each on its own (hidden but keeping
         /// it, for a full-screen app; shown without keeping it, over a maximized window).
         /// </summary>
+        /// <summary>
+        /// On top of the "always on top" windows again (shown already): a full-screen game keeps itself on top and came
+        /// over the bar after it was shown, so with a Start menu open the bar stayed behind the game.
+        /// </summary>
+        public void ToTop()
+        {
+            if (Hwnd != IntPtr.Zero && IsWindowVisible(Hwnd))
+                SetWindowPos(Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+
         public void SetState(bool visible, bool reserve)
         {
             _wantVisible = visible;

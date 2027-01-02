@@ -6,7 +6,7 @@
 import { getIntlMessage, sendMessage } from "@utils/discord";
 import definePlugin from "@utils/types";
 import { findByPropsLazy, findStoreLazy } from "@webpack";
-import { ChannelStore, FluxDispatcher, GuildStore, MediaEngineStore, MessageActions, MessageStore, PermissionsBits, PermissionStore, PresenceStore, RestAPI, SelectedChannelStore, UserStore, VoiceStateStore } from "@webpack/common";
+import { ChannelStore, FluxDispatcher, GuildMemberStore, GuildStore, MediaEngineStore, MessageActions, MessageStore, PermissionsBits, PermissionStore, PresenceStore, RestAPI, SelectedChannelStore, UserStore, VoiceStateStore } from "@webpack/common";
 
 const VoiceActions = findByPropsLazy("toggleSelfMute", "toggleSelfDeaf");
 const ChannelActions = findByPropsLazy("disconnect", "selectVoiceChannel");
@@ -31,8 +31,24 @@ let running = false;
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+/**
+ * The person's picture as a PNG address on Discord's picture server, made from their picture's ID (their server
+ * picture in that server, if they have one). Made here, not asked from Discord's own helper: that one changed and gave
+ * nothing (no pictures in Wibn), and it gives WebP, which Windows can't read without an extra codec. Someone with no
+ * picture gets Discord's default one.
+ */
 function avatarOf(user: any, guildId?: string): string {
-    try { return user?.getAvatarURL?.(guildId, 64, false) ?? ""; } catch { return ""; }
+    try {
+        if (!user?.id) return "";
+        const memberAvatar = guildId ? GuildMemberStore.getMember?.(guildId, user.id)?.avatar : null;
+        if (memberAvatar) return `https://cdn.discordapp.com/guilds/${guildId}/users/${user.id}/avatars/${memberAvatar}.png?size=64`;
+        if (user.avatar) return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64`;
+        const index = user.discriminator && user.discriminator !== "0" ? Number(user.discriminator) % 5 : Number((BigInt(user.id) >> 22n) % 6n);
+        return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+    } catch (e) {
+        report("avatar failed: " + String(e));
+        return "";
+    }
 }
 
 function nameOf(user: any): string {

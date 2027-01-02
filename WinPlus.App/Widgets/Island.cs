@@ -1823,7 +1823,8 @@ namespace WinPlus
 
         // ---- Discord: the voice room (through Wibn's Vencord plugin) ----------------------------------------
 
-        private static readonly Dictionary<string, ImageSource> AvatarCache = new();
+        private static readonly Dictionary<string, Task<ImageSource?>> AvatarCache = new();
+        private static readonly System.Net.Http.HttpClient AvatarHttp = MakeAvatarHttp();
         private static readonly Brush Talking = Frozen(new SolidColorBrush(Color.FromRgb(0x3B, 0xA5, 0x5C)));
         private static readonly Brush Danger = Frozen(new SolidColorBrush(Color.FromRgb(0xED, 0x42, 0x45)));
         private TextBox? _message;
@@ -2155,23 +2156,51 @@ namespace WinPlus
         }
         private void UpdateRoomOnly() { if (_people != null) FillPeople(_people, DiscordBridge.Now); }
 
-        /// <summary>A Discord avatar's picture (loaded once, then kept).</summary>
-        public static ImageSource? AvatarImage(string url)
+        private static System.Net.Http.HttpClient MakeAvatarHttp()
         {
-            if (url.Length == 0) return null;
-            if (AvatarCache.TryGetValue(url, out var img)) return img;
+            var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Wibn");
+            return http;
+        }
+
+        /// <summary>A Discord avatar's picture: fetched once, then kept. Fetched by Wibn itself, not by BitmapImage's own
+        /// downloader (WPF's old HttpWebRequest): that one waited 100 s and gave up ("The operation has timed out") on
+        /// an avatar that Discord's picture server gives at once, so it stayed the empty circle.</summary>
+        public static Task<ImageSource?> AvatarImage(string url)
+        {
+            if (url.Length == 0) return Task.FromResult<ImageSource?>(null);
+            if (AvatarCache.TryGetValue(url, out var known)) return known;
+            var task = FetchAvatar(url);
+            AvatarCache[url] = task;
+            return task;
+        }
+
+        private static async Task<ImageSource?> FetchAvatar(string url)
+        {
+            // Discord gives its pictures as WebP, which Windows can't read without an extra codec: asked as PNG.
+            string asked = System.Text.RegularExpressions.Regex.Replace(url, @"\.webp(?=\?|$)", ".png", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                             .Replace("format=webp", "format=png", StringComparison.OrdinalIgnoreCase);
             try
             {
-                var b = new System.Windows.Media.Imaging.BitmapImage();
+                using var response = await AvatarHttp.GetAsync(asked);
+                if (!response.IsSuccessStatusCode) throw new Exception($"Discord answered {(int)response.StatusCode} {response.ReasonPhrase}");
+                byte[] bytes = await response.Content.ReadAsByteArrayAsync();
+                var b = new BitmapImage();
                 b.BeginInit();
-                b.UriSource = new Uri(url);
+                b.StreamSource = new MemoryStream(bytes);
                 b.DecodePixelWidth = 96;
-                b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                b.CacheOption = BitmapCacheOption.OnLoad;
                 b.EndInit();
-                AvatarCache[url] = b;
+                b.Freeze();
                 return b;
             }
-            catch { return null; }
+            catch (Exception ex)
+            {
+                // Not kept as a failure: asked again the next time the avatar is drawn (no internet for a moment).
+                AvatarCache.Remove(url);
+                CrashLog.Write("discord avatar " + asked, ex);
+                return null;
+            }
         }
 
         /// <summary>A round picture (Discord's avatar), with a green ring while the person talks.</summary>
@@ -2183,10 +2212,13 @@ namespace WinPlus
                 Background = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
                 BorderBrush = speaking ? Talking : Brushes.Transparent, BorderThickness = new Thickness(ring), VerticalAlignment = VerticalAlignment.Center,
             };
-            if (AvatarImage(url) is ImageSource img)
+            var picture = AvatarImage(url);
+            void Put(ImageSource? img)
             {
-                circle.Child = new Border { CornerRadius = new CornerRadius(size / 2), Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill } };
+                if (img != null) circle.Child = new Border { CornerRadius = new CornerRadius(size / 2), Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill } };
             }
+            if (picture.IsCompleted) Put(picture.Result);
+            else _ = ((Func<Task>)(async () => Put(await picture)))();   // (back on the UI thread: it was asked from it)
             if (speaking) circle.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Color.FromRgb(0x3B, 0xA5, 0x5C), BlurRadius = 10, ShadowDepth = 0, Opacity = 0.9 };
             return circle;
         }

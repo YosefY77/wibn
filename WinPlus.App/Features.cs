@@ -38,7 +38,7 @@ namespace WinPlus
             new("audiovideo", Lang.T("صورة على صوت"), Lang.T("حط صورة على ملف MP3 ويصير مقطع MP4. يحتاج FFmpeg"), new[] { "audiovideo" }, "ffmpeg"),
             new("videoedit", Lang.T("معدّل المقاطع"), Lang.T("قص المقطع، شيل صوته أو ضيف صوت فوقه، وحط صور وكتابة بالخط واللون اللي تبيه، واحجب أجزاء منه. يحتاج FFmpeg"), new[] { "videoedit" }, "ffmpeg"),
             new("video", Lang.T("تحميل المقاطع"), Lang.T("Ctrl+H والصق رابط من يوتيوب، انستا، تويتر، ريديت، تيك توك، سبوتيفاي. يحتاج yt-dlp (تقريبًا 18 ميقا)"), new[] { "video" }, "ytdlp"),
-            new("capture", Lang.T("تصوير الشاشة"), Lang.T("صورة لمكان تحدده أو للشاشة كاملة، تسجيل فيديو، وحفظ آخر دقيقة. كل نوع باختصار تختاره. الفيديو يحتاج FFmpeg"), new[] { "capture" }, DefaultOn: false),
+            new("capture", Lang.T("تصوير الشاشة"), Lang.T("صورة لمكان تحدده أو للشاشة كاملة، تسجيل فيديو، وحفظ آخر دقيقة. كل نوع باختصار تختاره. الفيديو يحتاج FFmpeg"), new[] { "capture" }),
             new("game", Lang.T("وضع الألعاب"), Lang.T("Game Booster: يوقف خدمات الخلفية مثل Windows Update و SysMain أثناء اللعب ويرجّعها بعدها"), new[] { "game" }),
             new("wallpapers", Lang.T("الخلفيات"), Lang.T("خلفياتك من صور ومقاطع متحركة، وتبدّل بينها باختصار يفتحها بنص الشاشة مع حركة ناعمة"), new[] { "wallpapers" }),
             new("discord", "Discord", Lang.T("إضافات لبرنامج ديسكورد تضيفها بضغطة زر، أولها إيموجي الآيفون"), new[] { "discord" }),
@@ -57,6 +57,22 @@ namespace WinPlus
         {
             using var key = Registry.CurrentUser.CreateSubKey(Key);
             key.SetValue(id, on ? 1 : 0, RegistryValueKind.DWord);
+        }
+
+        /// <summary>
+        /// Screen capture is on for everyone (it was off unless chosen): once, with the update that turned it on by
+        /// default, also for those who had it off then. After that, their own choice again.
+        /// </summary>
+        public static void CaptureOnForEveryone()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(Key);
+                if (key.GetValue("_captureOnForEveryone") is int) return;   // done already
+                key.SetValue("capture", 1, RegistryValueKind.DWord);
+                key.SetValue("_captureOnForEveryone", 1, RegistryValueKind.DWord);
+            }
+            catch (Exception ex) { CrashLog.Write("features", ex); }
         }
 
         /// <summary>Is the side-menu page with this key part of an enabled feature?</summary>

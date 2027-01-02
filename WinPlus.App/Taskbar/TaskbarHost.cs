@@ -469,6 +469,10 @@ namespace WinPlus
             StartChanged?.Invoke(screen);
             foreach (var bar in _bars.Where(b => b.Monitor == before || b.Monitor == screen))
                 ApplyCover(bar, _cover.TryGetValue(bar.Monitor, out var c) ? c : Cover.None);
+            // With a Start menu: the bars on its screen over everything now, also if they were shown already (a
+            // game on top of them then stayed on top: only the menu showed).
+            if (screen != IntPtr.Zero)
+                foreach (var bar in _bars.Where(b => b.Monitor == screen)) bar.ToTop();
         }
 
         /// <summary>Is this process Windows' Start menu?</summary>

@@ -60,7 +60,12 @@ namespace WinPlus
             if (Exe.Length == 0 || exe.Length == 0) return false;
             string mine = TaskbarApps.NormalPath(Exe), theirs = TaskbarApps.NormalPath(exe);
             if (!string.Equals(mine, theirs, StringComparison.OrdinalIgnoreCase))
+            {
+                // A pinned game shortcut (Steam's .url): the game is any program in its installed folder.
+                if (Pin != null && Exe.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
+                    return TaskbarApps.GameFolder(Exe) is string folder && theirs.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
                 return Pin != null && TaskbarApps.IsLaunchedCopy(mine, theirs);
+            }
             if (Aumid.Length > 0 && aumid.Length > 0 && TaskbarApps.IsHost(exe)) return false;
             return true;
         }
@@ -335,11 +340,53 @@ namespace WinPlus
         {
             string aumid = "", exe = "";
             if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) (exe, aumid) = ShortcutInfo.Read(path);
-            else if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exe = path;
+            else if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".url", StringComparison.OrdinalIgnoreCase)) exe = path;   // (.url: a game's shortcut, Steam's and others')
             else aumid = path.StartsWith(@"shell:AppsFolder\", StringComparison.OrdinalIgnoreCase) ? path[@"shell:AppsFolder\".Length..] : path;
             if (exe.Length == 0 && aumid.Length == 0) return null;
             if (exe.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return null;   // a shortcut to a shortcut: not a program
             return MakePin(aumid, exe);
+        }
+
+        private static readonly Dictionary<string, string?> _gameFolders = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The folder a game shortcut's game is installed in (Steam's steam://rungameid/ID: the library folder that has
+        /// that game, from Steam's own files), with a \ at the end; null if it isn't known. Read once per shortcut.
+        /// </summary>
+        public static string? GameFolder(string url)
+        {
+            lock (_gameFolders)
+                if (_gameFolders.TryGetValue(url, out var known)) return known;
+            string? folder = null;
+            try
+            {
+                string? link = File.ReadLines(url).FirstOrDefault(l => l.StartsWith("URL=", StringComparison.OrdinalIgnoreCase))?[4..].Trim();
+                var m = link == null ? null : System.Text.RegularExpressions.Regex.Match(link, @"^steam://rungameid/(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m != null && m.Success)
+                {
+                    string id = m.Groups[1].Value;
+                    using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+                    if (key?.GetValue("SteamPath") is string steam)
+                    {
+                        steam = steam.Replace('/', '\\');
+                        var libraries = new List<string> { steam };
+                        string vdf = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
+                        if (File.Exists(vdf))
+                            foreach (System.Text.RegularExpressions.Match lib in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
+                                libraries.Add(lib.Groups[1].Value.Replace("\\\\", "\\"));
+                        foreach (var lib in libraries.Distinct(StringComparer.OrdinalIgnoreCase))
+                        {
+                            string manifest = Path.Combine(lib, "steamapps", "appmanifest_" + id + ".acf");
+                            if (!File.Exists(manifest)) continue;
+                            var dir = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(manifest), "\"installdir\"\\s+\"([^\"]+)\"");
+                            if (dir.Success) { folder = NormalPath(Path.Combine(lib, "steamapps", "common", dir.Groups[1].Value)).TrimEnd('\\') + "\\"; break; }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { CrashLog.Write("taskbar game folder", ex); }
+            lock (_gameFolders) _gameFolders[url] = folder;
+            return folder;
         }
 
         /// <summary>Whether that program / shortcut / app is pinned to Wibn's taskbar.</summary>
